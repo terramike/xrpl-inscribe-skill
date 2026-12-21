@@ -140,3 +140,11 @@ Mike green-lit all v0.2.2 fixes and ruled his parts:
    install, go-live, mainnet plan approval), and Mike eyeball-checks
    it against the paper before signing. The documented-limitation
    path was offered and declined.
+2. **Mainnet consent — PER-PLAN SIGNATURE (Mike, 2026-12-21).**
+   For mainnet, plan approval is cryptographic: Mike signs the
+   plan's hash with the policy key in the offline helper; the
+   executor verifies the signature before signing anything. No
+   standing unlock window for approvals. (Network authorization
+   remains a signed policy with revision counter + signed
+   revocation, closing the H-03.2 replay hole; testnet approvals
+   keep the recorded chat-word model.)
