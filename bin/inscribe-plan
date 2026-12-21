@@ -1,6 +1,10 @@
 #!/usr/bin/env python3
-"""inscribe-plan — build an inscription plan and print it in full.
-Never sees the seed, never submits (AUTOPILOT-SPEC §1/§2)."""
+"""inscribe-plan — build an inscription plan (inscribe-plan/2) and print
+it in full. Never sees the seed, never submits (AUTOPILOT-SPEC §1/§2).
+
+The plan commits to the exact ordered memo payloads (chunk hashes) and
+to a fee BAND: per-tx base + max fees and the worst-case total. The
+human's approval of the plan hash binds that worst case."""
 import argparse, json, os, sys
 sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "src"))
 import inscribe_core as core
@@ -13,18 +17,43 @@ def main():
                     help="encrypt the file before chunking (passphrase via "
                          "INSCRIBE_PASSPHRASE env or hidden prompt)")
     ap.add_argument("--description", default="")
+    ap.add_argument("--fee-base-override", type=int, default=None,
+                    help="drills only: force the per-tx base fee (recorded in the plan)")
+    ap.add_argument("--fee-max-override", type=int, default=None,
+                    help="drills only: force the per-tx band max (recorded in the plan)")
     args = ap.parse_args()
     try:
-        policy = core.load_policy()
+        policy, pinfo = core.effective_policy()
+        if pinfo.get("clamped"):
+            print("note: unsigned policy under an installed policy key — "
+                  "caps clamped to built-in defaults")
         pw = core.get_passphrase() if args.encrypt else None
+        created_seq = None
+        try:
+            c = core.client_for(args.network)
+            created_seq = core.server_info(c)["validated_ledger"]["seq"]
+        except Exception:
+            print("note: could not read the current ledger sequence; the "
+                  "plan carries no history floor (resume coverage check "
+                  "will be skipped for this plan)")
         env = core.build_plan(args.file, args.network, policy,
                               encrypt=args.encrypt, passphrase=pw,
-                              description=args.description)
+                              description=args.description,
+                              fee_base_override=args.fee_base_override,
+                              fee_max_override=args.fee_max_override,
+                              created_ledger_seq=created_seq)
     except core.Halt as e:
         print(f"PLAN REFUSED: {e}")
         return 1
     plan = env["plan"]
     print(json.dumps(plan, indent=2))
+    band = plan["fee_band"]
+    print(f"\nfee band: base {band['per_chunk_base_fees'][0]} drops/tx, "
+          f"max {band['band_max_drops']} drops/tx, worst-case total "
+          f"{plan['worst_case_total_drops']} drops "
+          f"({plan['worst_case_total_drops'] / 1e6:.6f} "
+          f"{core.NETWORKS[plan['network']]['asset']})")
+    print(f"inscription id: {plan['inscription_id']}")
     print(f"\nPLAN HASH: {env['plan_hash']}")
     print("Nothing was submitted. Approval is the human's word in chat; "
           "record it with:")

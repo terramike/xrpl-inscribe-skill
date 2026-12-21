@@ -1,29 +1,53 @@
-"""inscribe_core — shared core for the v0.2 autopilot programs
+"""inscribe_core — shared core for the autopilot programs
 (inscribe-plan / inscribe-approve / inscribe-run).
 
-Implements docs/AUTOPILOT-SPEC.md:
-  - plan envelope + canonical SHA-256 plan hash (§2)
-  - dedicated wallet, 0600, seed shown once at creation (§3)
-  - policy caps (§4), network lock + typed go-live ceremony (§5)
-  - fee strategy: XRPL flat 12; Xahau size-aware; NEVER median_fee (§6)
-  - execution with resume-by-scan (§7), optional encryption (§8)
-  - append-only audit log, hashes/totals only (§9)
+v0.2.1 — implements docs/FIX-SPEC-V021.md (SOL audit clearance):
+  - fee-BAND plans (inscribe-plan/2): per-tx base + max, worst-case
+    total; approval binds the worst case; the cumulative budget is
+    enforced BEFORE every signature (H-01)
+  - plans commit to the exact ordered memo payloads (chunk hashes);
+    strict plan schema validation at execution (audit §2)
+  - provenance: resume/fetch accept chunks only from the inscription
+    wallet's own validated tesSUCCESS AccountSet txs, compared
+    byte-for-byte against the approved payloads (H-02)
+  - signed policy + signed go-live authorization under a human-held
+    Ed25519 policy key; INSCRIBE_HOME honored only in test mode,
+    which hard-refuses mainnet (H-03)
+  - one wallet per network; per-tx reconciliation by hash with
+    actual-fee accounting; executor lock; per-batch policy/balance/
+    reserve rechecks; live reserve math (audit §3)
+  - encryption: plaintext hash verified before re-encryption,
+    manifest metadata bound as GCM AAD, KDF params validated (§4)
+  - executor-level xahau-mainnet refusal (§5a); wallet purity with
+    paginated trustlines, fail-closed RPC, NFT check (§5b)
 
-State home: ~/.inscribe/ (override with INSCRIBE_HOME for tests/drills —
-each home carries its own lock; the default home is what production
-runs use).
+State home: ~/.inscribe/ — the INSCRIBE_HOME override exists ONLY for
+isolated test environments (INSCRIBE_TEST_MODE=1) and test mode
+hard-refuses all mainnet networks and non-test policy keys.
 """
 import hashlib, json, math, os, sys, threading, time
 from datetime import datetime, timezone
+from decimal import Decimal
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
-from xrpl_inscribe import (build_chunks, unpack_chunk, join_chunks,
-                           CHUNK_DATA, MEMO_TYPE)
+from xrpl_inscribe import (build_chunks_v2, unpack_chunk, collect_chunks,
+                           validated_fees_for_model, validate_manifest,
+                           canonical_json, manifest_sha256, inscription_id,
+                           CHUNK_DATA, HEADER_LEN)
 
 # ------------------------------------------------------------------ state
+def test_mode():
+    return os.environ.get("INSCRIBE_TEST_MODE") == "1"
+
 def home():
-    h = os.environ.get("INSCRIBE_HOME") or os.path.join(os.path.expanduser("~"), ".inscribe")
-    return h
+    h = os.environ.get("INSCRIBE_HOME")
+    if h:
+        if not test_mode():
+            raise Halt("INSCRIBE_HOME override is honored only with "
+                       "INSCRIBE_TEST_MODE=1 (isolated test environments "
+                       "only — audit H-03)")
+        return h
+    return os.path.join(os.path.expanduser("~"), ".inscribe")
 
 def _path(*parts):
     p = os.path.join(home(), *parts)
@@ -52,12 +76,14 @@ NETWORKS = {
                        "network_id": 21337, "family": "xahau", "asset": "XAH",
                        "mainnet": True, "faucet": None},
 }
-RESERVE_DROPS = 10_000_000          # conservative balance cushion kept untouched
 BATCH_SIZE = 50
 WORKERS = 16
+MAX_ROUNDS = 4
+LEDGER_WINDOW = 200          # LastLedgerSequence = current + this
+RECONCILE_TIMEOUT_S = 150
 
 class Halt(Exception):
-    """Any condition that must stop a run/plan cleanly (spec §7)."""
+    """Any condition that must stop a run/plan cleanly."""
 
 # ------------------------------------------------------------------ audit
 def audit(event, **fields):
@@ -66,59 +92,253 @@ def audit(event, **fields):
     with open(_path("audit.log"), "a") as f:
         f.write(json.dumps(rec, sort_keys=True) + "\n")
 
-# ------------------------------------------------------------------ policy
-def load_policy():
-    p = _path("policy.json")
-    if not os.path.exists(p):
-        save_policy(DEFAULT_POLICY)
-        return json.loads(json.dumps(DEFAULT_POLICY))
-    return json.load(open(p))
+# ------------------------------------------------------------- policy key
+def policy_key_path():
+    return _path("policy_key.json")
 
-def save_policy(policy):
-    p = _path("policy.json")
+def load_policy_key():
+    """The installed policy PUBLIC key record, or None. Test-mode homes
+    may only carry test keys; production homes refuse test keys (H-03)."""
+    p = policy_key_path()
+    if not os.path.exists(p):
+        return None
+    rec = json.load(open(p))
+    kid = rec.get("key_id", "")
+    if test_mode() and not kid.startswith("test-"):
+        raise Halt(f"policy key '{kid}' is not a test key — test mode "
+                   f"refuses production policy keys")
+    if not test_mode() and kid.startswith("test-"):
+        raise Halt(f"policy key '{kid}' is a TEST key — refused outside "
+                   f"test mode")
+    return rec
+
+def generate_policy_key(key_id):
+    """Generate an Ed25519 policy keypair. Returns (public_record,
+    private_key_hex). The private key is shown ONCE by the caller and
+    never stored on this machine."""
+    from cryptography.hazmat.primitives.asymmetric.ed25519 import (
+        Ed25519PrivateKey)
+    from cryptography.hazmat.primitives import serialization
+    if os.path.exists(policy_key_path()):
+        raise Halt("a policy key is already installed in this home — refusing to overwrite")
+    if test_mode() and not key_id.startswith("test-"):
+        raise Halt("test mode policy keys must use a 'test-' key_id")
+    if not test_mode() and key_id.startswith("test-"):
+        raise Halt("test keys are refused outside test mode")
+    sk = Ed25519PrivateKey.generate()
+    pub = sk.public_key().public_bytes(serialization.Encoding.Raw,
+                                       serialization.PublicFormat.Raw)
+    rec = {"key_id": key_id, "alg": "ed25519", "public_key_hex": pub.hex(),
+           "installed_at": _now()}
+    with open(policy_key_path(), "w") as f:
+        json.dump(rec, f, indent=2)
+    priv = sk.private_bytes(serialization.Encoding.Raw,
+                            serialization.PrivateFormat.Raw,
+                            serialization.NoEncryption())
+    audit("policy_key_installed", key_id=key_id)
+    return rec, priv.hex()
+
+def _ed25519_verify(pub_hex, msg, sig_hex):
+    from cryptography.hazmat.primitives.asymmetric.ed25519 import (
+        Ed25519PublicKey)
+    from cryptography.exceptions import InvalidSignature
+    try:
+        Ed25519PublicKey.from_public_bytes(bytes.fromhex(pub_hex)).verify(
+            bytes.fromhex(sig_hex), msg)
+        return True
+    except (InvalidSignature, ValueError):
+        return False
+
+def sign_policy_payload(private_key_hex, policy):
+    """Sign a policy dict's canonical form. Used by tests/drills with
+    throwaway keys; Mike signs with the offline helper (tools/)."""
+    from cryptography.hazmat.primitives.asymmetric.ed25519 import (
+        Ed25519PrivateKey)
+    sk = Ed25519PrivateKey.from_private_bytes(bytes.fromhex(private_key_hex))
+    return sk.sign(canonical_json(policy)).hex()
+
+# ------------------------------------------------------------------ policy
+def _policy_path():
+    return _path("policy.json")
+
+def load_policy_envelope():
+    """Raw on-disk policy envelope. Accepts the legacy v0.2 plain-dict
+    file (treated as an unsigned policy)."""
+    p = _policy_path()
+    if not os.path.exists(p):
+        save_policy_envelope(json.loads(json.dumps(DEFAULT_POLICY)))
+        return {"policy": json.loads(json.dumps(DEFAULT_POLICY)),
+                "signature": None, "key_id": None}
+    raw = json.load(open(p))
+    if "policy" in raw:      # envelope form
+        return {"policy": raw["policy"], "signature": raw.get("signature"),
+                "key_id": raw.get("key_id")}
+    return {"policy": raw, "signature": None, "key_id": None}  # legacy v0.2
+
+def save_policy_envelope(policy, signature=None, key_id=None):
+    p = _policy_path()
     tmp = p + ".tmp"
     with open(tmp, "w") as f:
-        json.dump(policy, f, indent=2, sort_keys=True)
+        json.dump({"policy": policy, "signature": signature,
+                   "key_id": key_id}, f, indent=2, sort_keys=True)
     os.replace(tmp, p)
 
+def _clamp_caps(policy):
+    """An UNSIGNED policy under an installed policy key can only tighten
+    caps relative to the built-in defaults — never loosen them."""
+    pol = json.loads(json.dumps(policy))
+    d = DEFAULT_POLICY
+    pol["max_file_bytes"] = min(int(pol["max_file_bytes"]), d["max_file_bytes"])
+    for fam in d["fee_cap_drops"]:
+        pol["fee_cap_drops"][fam] = min(int(pol["fee_cap_drops"][fam]),
+                                        d["fee_cap_drops"][fam])
+    for asset in d["plan_total_cap"]:
+        if Decimal(str(pol["plan_total_cap"][asset])) > Decimal(d["plan_total_cap"][asset]):
+            pol["plan_total_cap"][asset] = d["plan_total_cap"][asset]
+    return pol
+
+def effective_policy():
+    """Load policy and enforce the trust boundary (H-03). Returns
+    (policy_dict, info). Rules:
+      - a signature, when present, must verify against the installed
+        policy key — invalid signature = refuse everything;
+      - network_lock == 'mainnet' is honored ONLY under a valid
+        signature from the installed key;
+      - unsigned policy + installed key: caps clamped to defaults;
+      - unsigned policy + no key: legacy mode (testnet only)."""
+    env = load_policy_envelope()
+    policy = env["policy"]
+    key = load_policy_key()
+    if env["signature"]:
+        if key is None:
+            if policy.get("network_lock") == "mainnet":
+                raise Halt("policy carries a signature and a mainnet lock, "
+                           "but no policy key is installed to verify it — refusing")
+            return policy, {"signed": False, "unverifiable_signature": True}
+        if env["key_id"] != key["key_id"]:
+            raise Halt(f"policy was signed by key '{env['key_id']}' but the "
+                       f"installed policy key is '{key['key_id']}' — refusing")
+        if not _ed25519_verify(key["public_key_hex"], canonical_json(policy),
+                                env["signature"]):
+            raise Halt("POLICY SIGNATURE INVALID — the policy file was "
+                       "altered after signing; refusing everything")
+        return policy, {"signed": True, "key_id": key["key_id"]}
+    # unsigned policy
+    if policy.get("network_lock") == "mainnet":
+        raise Halt("policy claims a mainnet lock WITHOUT a policy-key "
+                   "signature — mainnet authorization requires Mike's "
+                   "signature (H-03); refusing")
+    if key is not None:
+        return _clamp_caps(policy), {"signed": False, "clamped": True}
+    return policy, {"signed": False, "legacy": True}
+
+def load_policy():
+    return effective_policy()[0]
+
+def propose_policy(new_policy):
+    """Write a pending policy proposal (agent may propose; only Mike's
+    signature makes it effective). Returns (proposal_path, hash)."""
+    pp = _path("policy.proposal.json")
+    with open(pp, "w") as f:
+        json.dump({"policy": new_policy}, f, indent=2, sort_keys=True)
+    h = hashlib.sha256(canonical_json(new_policy)).hexdigest()
+    audit("policy_proposed", proposal_hash=h,
+          network_lock=new_policy.get("network_lock"))
+    return pp, h
+
+def install_proposal(signature_hex):
+    """Verify Mike's signature over the pending proposal and install it
+    as the policy. This is the ONLY path that can make a mainnet lock
+    or raised caps effective."""
+    key = load_policy_key()
+    if key is None:
+        raise Halt("no policy key installed — a signed policy cannot be "
+                   "verified; run the policy-key ceremony first")
+    pp = _path("policy.proposal.json")
+    if not os.path.exists(pp):
+        raise Halt("no pending policy proposal — run policy-propose / live first")
+    new_policy = json.load(open(pp))["policy"]
+    if not _ed25519_verify(key["public_key_hex"], canonical_json(new_policy),
+                            signature_hex):
+        raise Halt("signature does not verify against the installed policy "
+                   "key for this proposal — NOT installed")
+    save_policy_envelope(new_policy, signature=signature_hex,
+                         key_id=key["key_id"])
+    os.remove(pp)
+    audit("policy_installed", key_id=key["key_id"],
+          network_lock=new_policy.get("network_lock"))
+    return new_policy
+
+def relock():
+    """Instant relock to testnet (safe direction — no signature needed;
+    an unsigned testnet policy can never authorize mainnet)."""
+    env = load_policy_envelope()
+    policy = env["policy"]
+    policy["network_lock"] = "testnet"
+    save_policy_envelope(policy)   # signature dropped: lock is testnet
+    audit("network_read_only")
+    return policy
+
 def check_network_allowed(network, policy):
-    """The lock gate. No flag/env bypass: the lock bit in policy.json is
-    only changed by the `live` / `read-only` commands in inscribe-run."""
     if network not in NETWORKS:
         raise Halt(f"unknown network: {network}")
+    if test_mode() and NETWORKS[network]["mainnet"]:
+        raise Halt(f"TEST MODE: mainnet network {network} is hard-refused")
     if NETWORKS[network]["mainnet"] and policy.get("network_lock") != "mainnet":
         raise Halt(f"network {network} is MAINNET and the network lock is "
-                   f"'{policy.get('network_lock')}' — run `inscribe-run live` "
-                   f"(typed ceremony) before planning or running mainnet work")
+                   f"'{policy.get('network_lock')}' — a signed go-live "
+                   f"authorization is required before mainnet work")
 
 # ------------------------------------------------------------------ wallet
-def wallet_path():
-    return _path("wallet.json")
+def wallet_path(network):
+    return _path(f"wallet-{network}.json")
 
-def wallet_address():
-    p = wallet_path()
+def _migrate_legacy_wallet(network):
+    """v0.2 kept a single wallet.json (used on both testnets). It becomes
+    the xrpl-testnet wallet file; other networks get fresh wallets."""
+    legacy = _path("wallet.json")
+    if network == "xrpl-testnet" and os.path.exists(legacy) \
+            and not os.path.exists(wallet_path(network)):
+        data = open(legacy, "rb").read()
+        fd = os.open(wallet_path(network), os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600)
+        with os.fdopen(fd, "wb") as f:
+            f.write(data)
+        os.chmod(wallet_path(network), 0o600)
+        audit("wallet_migrated", network=network,
+              address=json.loads(data)["address"])
+
+def wallet_address(network):
+    _migrate_legacy_wallet(network)
+    p = wallet_path(network)
     if not os.path.exists(p):
-        raise Halt("no wallet — run `inscribe-run wallet-create` first")
+        raise Halt(f"no wallet for {network} — run "
+                   f"`inscribe-run wallet-create --network {network}` first")
     return json.load(open(p))["address"]
 
-def create_wallet():
-    p = wallet_path()
+def create_wallet(network):
+    if test_mode() and NETWORKS[network]["mainnet"]:
+        raise Halt("TEST MODE: mainnet wallet creation is refused")
+    _migrate_legacy_wallet(network)
+    p = wallet_path(network)
     if os.path.exists(p):
-        raise Halt(f"wallet already exists at {p} — refusing to overwrite")
+        raise Halt(f"wallet for {network} already exists at {p} — refusing to overwrite")
     from xrpl.wallet import Wallet
     w = Wallet.create()
     fd = os.open(p, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600)
     with os.fdopen(fd, "w") as f:
         json.dump({"address": w.classic_address, "seed": w.seed,
-                   "created_at": _now(), "purpose": "xrpl-inscribe dedicated wallet"}, f)
+                   "network": network, "created_at": _now(),
+                   "purpose": "xrpl-inscribe dedicated wallet"}, f)
     os.chmod(p, 0o600)
-    audit("wallet_created", address=w.classic_address)
+    audit("wallet_created", network=network, address=w.classic_address)
     return w
 
-def load_wallet():
-    p = wallet_path()
+def load_wallet(network):
+    _migrate_legacy_wallet(network)
+    p = wallet_path(network)
     if not os.path.exists(p):
-        raise Halt("no wallet — run `inscribe-run wallet-create` first")
+        raise Halt(f"no wallet for {network} — run "
+                   f"`inscribe-run wallet-create --network {network}` first")
     mode = oct(os.stat(p).st_mode)[-3:]
     if mode != "600":
         raise Halt(f"wallet file mode is {mode}, must be 600 — refusing to load seed")
@@ -129,52 +349,108 @@ def load_wallet():
         raise Halt("wallet seed does not derive the stored address — refusing")
     return w
 
-# ------------------------------------------------------------------ fees (§6)
-def fee_schedule_for(network, policy):
+# ------------------------------------------------------------------ fees
+def fee_band_compute(network, cap_drops, memo_lengths,
+                     base_override=None, max_override=None):
+    """The fee band for a set of memo payloads (FIX-SPEC H-01 ruling).
+
+    XRPL: flat base 12 drops. Xahau: size-aware base
+    ceil(30 + 3.6 x memo_bytes) (measured, never median_fee).
+    Band max: flat -> base x4; size-aware -> base x1.25; both bounded
+    by the policy per-tx cap. Overrides exist for drills and are
+    recorded verbatim in the plan."""
     fam = NETWORKS[network]["family"]
-    cap = int(policy["fee_cap_drops"][fam])
-    if fam == "xrpl":
-        return {"model": "flat", "per_tx_drops": 12, "cap_drops": cap}
-    return {"model": "size-aware", "base_drops": 30, "per_byte": 3.6,
-            "cap_drops": cap}
+    bases = []
+    for ln in memo_lengths:
+        if base_override is not None:
+            b = int(base_override)
+        elif fam == "xrpl":
+            b = 12
+        else:
+            b = math.ceil(30 + 3.6 * ln)
+        if b > cap_drops:
+            raise Halt(f"fee schedule requires {b} drops for a {ln}-byte memo "
+                       f"but the policy cap is {cap_drops} drops — refusing "
+                       f"rather than guessing")
+        bases.append(b)
+    maxes = []
+    for b in bases:
+        if max_override is not None:
+            m = int(max_override)
+        elif fam == "xrpl":
+            m = min(cap_drops, b * 4)
+        else:
+            m = min(cap_drops, math.ceil(b * 1.25))
+        if m > cap_drops:
+            raise Halt(f"band max {m} drops exceeds the policy fee cap "
+                       f"{cap_drops} drops")
+        maxes.append(m)
+    return {"model": "flat" if fam == "xrpl" else "size-aware",
+            "base_drops": 12 if fam == "xrpl" else None,
+            "per_byte": None if fam == "xrpl" else 3.6,
+            "base_override": base_override, "max_override": max_override,
+            "cap_drops": int(cap_drops),
+            "per_chunk_base_fees": bases, "per_chunk_max_fees": maxes,
+            "band_max_drops": max(maxes) if maxes else 0,
+            "worst_case_total_drops": sum(maxes)}
 
-def fee_for_chunk(schedule, memo_raw_bytes):
-    """Drops to pay for one chunk tx carrying memo_raw_bytes of MemoData."""
-    if schedule["model"] == "flat":
-        fee = int(schedule["per_tx_drops"])
-    else:
-        fee = math.ceil(schedule["base_drops"] + schedule["per_byte"] * memo_raw_bytes)
-    if fee > int(schedule["cap_drops"]):
-        raise Halt(f"fee schedule requires {fee} drops for a {memo_raw_bytes}-byte "
-                   f"memo but the cap is {schedule['cap_drops']} drops — "
-                   f"planning/running refuses rather than guessing")
-    return fee
+def fee_band_for(network, policy, memo_lengths, **kw):
+    fam = NETWORKS[network]["family"]
+    return fee_band_compute(network, int(policy["fee_cap_drops"][fam]),
+                            memo_lengths, **kw)
 
-# ------------------------------------------------------------------ encryption (§8)
+# ------------------------------------------------------------------ encryption
 SCRYPT = {"n": 2 ** 17, "r": 8, "p": 1, "dklen": 32}
+ACCEPTED_KDF = {"name": "scrypt", "n": SCRYPT["n"], "r": SCRYPT["r"],
+                "p": SCRYPT["p"], "dklen": SCRYPT["dklen"]}
 
-def _derive_key(passphrase, salt):
+def _derive_key(passphrase, salt, kdf=SCRYPT):
     return hashlib.scrypt(passphrase.encode(), salt=salt,
-                          n=SCRYPT["n"], r=SCRYPT["r"], p=SCRYPT["p"],
-                          dklen=SCRYPT["dklen"], maxmem=1024 * 1024 * 1024)
+                          n=kdf["n"], r=kdf["r"], p=kdf["p"],
+                          dklen=kdf["dklen"], maxmem=1024 * 1024 * 1024)
 
-def encrypt_blob(blob, passphrase, salt=None, nonce=None):
+def _enc_aad(fmt, enc):
+    """Canonical associated data binding the manifest's encryption
+    metadata into the GCM tag (audit §4.2)."""
+    return canonical_json({"aad": "xrpl-inscribe-enc/1", "format": fmt,
+                           "kdf": enc["kdf"], "salt": enc["salt"],
+                           "nonce": enc["nonce"],
+                           "plaintext_sha256": enc["plaintext_sha256"]})
+
+def encrypt_inscription(blob, passphrase, salt=None, nonce=None):
+    """Encrypt a whole file for an XMDL/2 inscription. Returns
+    (ciphertext, enc_info-for-manifest). Deterministic when salt and
+    nonce are supplied (executor re-derivation) — callers MUST have
+    verified the plaintext hash first (audit §4.1)."""
     from cryptography.hazmat.primitives.ciphers.aead import AESGCM
     salt = salt or os.urandom(16)
     nonce = nonce or os.urandom(12)
-    ct = AESGCM(_derive_key(passphrase, salt)).encrypt(nonce, blob, None)
-    info = {"encrypted": True,
-            "kdf": {"name": "scrypt", "n": SCRYPT["n"], "r": SCRYPT["r"],
-                    "p": SCRYPT["p"], "dklen": SCRYPT["dklen"]},
-            "salt": salt.hex(), "nonce": nonce.hex(),
-            "plaintext_sha256": hashlib.sha256(blob).hexdigest()}
-    return ct, info
+    enc = {"encrypted": True, "kdf": dict(ACCEPTED_KDF),
+           "salt": salt.hex(), "nonce": nonce.hex(),
+           "plaintext_sha256": hashlib.sha256(blob).hexdigest()}
+    ct = AESGCM(_derive_key(passphrase, salt)).encrypt(
+        nonce, blob, _enc_aad("XMDL/2", enc))
+    return ct, enc
 
-def decrypt_blob(ct, info, passphrase):
+def decrypt_inscription(ct, manifest, passphrase):
+    """Decrypt an inscription blob using its manifest. Validates the
+    declared KDF parameters against the accepted set BEFORE deriving
+    (audit §4.2), authenticates manifest metadata via AAD (XMDL/2),
+    and verifies the plaintext hash. XMDL/1 inscriptions (v0.2) used
+    no AAD and remain decryptable."""
     from cryptography.hazmat.primitives.ciphers.aead import AESGCM
-    key = _derive_key(passphrase, bytes.fromhex(info["salt"]))
-    blob = AESGCM(key).decrypt(bytes.fromhex(info["nonce"]), ct, None)  # raises on wrong passphrase
-    if hashlib.sha256(blob).hexdigest() != info["plaintext_sha256"]:
+    kdf = manifest.get("kdf")
+    if kdf != ACCEPTED_KDF:
+        raise Halt(f"manifest declares KDF parameters outside the accepted "
+                   f"set ({kdf!r}) — refusing to derive a key")
+    salt = bytes.fromhex(manifest["salt"]); nonce = bytes.fromhex(manifest["nonce"])
+    if len(salt) != 16 or len(nonce) != 12:
+        raise Halt("manifest salt/nonce have unexpected lengths — refusing")
+    fmt = manifest.get("format")
+    aad = None if fmt == "XMDL/1" else _enc_aad(fmt, manifest)
+    key = _derive_key(passphrase, salt, kdf)
+    blob = AESGCM(key).decrypt(nonce, ct, aad)  # raises on wrong passphrase/tamper
+    if hashlib.sha256(blob).hexdigest() != manifest["plaintext_sha256"]:
         raise Halt("decrypted plaintext hash does not match manifest plaintext_sha256")
     return blob
 
@@ -185,70 +461,156 @@ def get_passphrase():
     import getpass
     return getpass.getpass("Inscription passphrase: ")
 
-# ------------------------------------------------------------------ plans (§2)
+# ------------------------------------------------------------------ plans
 def canonical(obj):
-    return json.dumps(obj, sort_keys=True, separators=(",", ":")).encode()
+    return canonical_json(obj)
 
 def plan_hash(plan):
-    return hashlib.sha256(canonical(plan)).hexdigest()
+    return hashlib.sha256(canonical_json(plan)).hexdigest()
 
-def prepare_blob(file_path, encrypt, passphrase=None):
-    """Return (blob_to_inscribe, manifest_extra, plaintext_sha256, size)."""
-    raw = open(file_path, "rb").read()
+def _is_int(x):
+    return isinstance(x, int) and not isinstance(x, bool)
+
+def validate_plan_schema(plan):
+    """Strict schema validation of an inscribe-plan/2 (audit §2):
+    exact field types, integer-denominated fees, internal consistency
+    of the fee band and payload binding."""
+    def bad(msg):
+        raise Halt(f"plan schema invalid: {msg}")
+    if not isinstance(plan, dict):
+        bad("plan is not an object")
+    if plan.get("format") != "inscribe-plan/2":
+        bad(f"format is {plan.get('format')!r}, expected 'inscribe-plan/2' "
+            f"(legacy v0.2 plans must be rebuilt)")
+    for k in ("file", "file_path", "network", "wallet", "created_at"):
+        if not isinstance(plan.get(k), str) or not plan[k]:
+            bad(f"{k} must be a non-empty string")
+    if plan["network"] not in NETWORKS:
+        bad(f"unknown network {plan['network']!r}")
+    for k in ("file_sha256", "plaintext_sha256", "manifest_sha256"):
+        v = plan.get(k)
+        if not isinstance(v, str) or len(v) != 64:
+            bad(f"{k} must be 64 hex chars")
+        try:
+            bytes.fromhex(v)
+        except ValueError:
+            bad(f"{k} is not hex")
+    if plan.get("inscription_id") != f"{plan['file_sha256']}:{plan['manifest_sha256']}":
+        bad("inscription_id does not match file_sha256:manifest_sha256")
+    for k in ("size_bytes", "inscribed_size_bytes", "total_chunks"):
+        if not _is_int(plan.get(k)) or plan[k] < 0:
+            bad(f"{k} must be a non-negative integer")
+    if plan["total_chunks"] < 1:
+        bad("total_chunks must be >= 1")
+    if plan["chunk_data_bytes"] != CHUNK_DATA:
+        bad("chunk_data_bytes mismatch")
+    if not isinstance(plan.get("encrypted"), bool):
+        bad("encrypted must be a boolean")
+    if plan["encrypted"] and not isinstance(plan.get("enc"), dict):
+        bad("encrypted plan must carry enc metadata")
+    if not plan["encrypted"] and plan.get("enc") is not None:
+        bad("unencrypted plan must have enc = null")
+    if not isinstance(plan.get("description", ""), str):
+        bad("description must be a string")
+    ch = plan.get("chunk_hashes")
+    if not isinstance(ch, list) or len(ch) != plan["total_chunks"]:
+        bad("chunk_hashes must list exactly total_chunks payload hashes")
+    for x in ch:
+        if not isinstance(x, str) or len(x) != 64:
+            bad("chunk_hashes entries must be 64 hex chars")
+    band = plan.get("fee_band")
+    if not isinstance(band, dict):
+        bad("fee_band missing")
+    for k in ("per_chunk_base_fees", "per_chunk_max_fees"):
+        v = band.get(k)
+        if not isinstance(v, list) or len(v) != plan["total_chunks"]:
+            bad(f"fee_band.{k} must list exactly total_chunks integers")
+        if any(not _is_int(x) or x < 0 for x in v):
+            bad(f"fee_band.{k} must be non-negative integers (drops)")
+    if not _is_int(band.get("band_max_drops")) \
+            or band["band_max_drops"] != max(band["per_chunk_max_fees"]):
+        bad("fee_band.band_max_drops inconsistent with per_chunk_max_fees")
+    if not _is_int(band.get("cap_drops")) or band["cap_drops"] < band["band_max_drops"]:
+        bad("fee_band.cap_drops inconsistent")
+    if any(m > band["cap_drops"] for m in band["per_chunk_max_fees"]):
+        bad("a per-chunk band max exceeds fee_band.cap_drops")
+    if not _is_int(plan.get("worst_case_total_drops")) \
+            or plan["worst_case_total_drops"] != sum(band["per_chunk_max_fees"]):
+        bad("worst_case_total_drops != sum(per_chunk_max_fees)")
+    if plan.get("created_ledger_seq") is not None \
+            and not _is_int(plan["created_ledger_seq"]):
+        bad("created_ledger_seq must be an integer or null")
+    return plan
+
+def prepare_blob(file_bytes, encrypt, passphrase=None):
+    """Return (blob_to_inscribe, manifest_extra, plaintext_sha256)."""
+    pt_hash = hashlib.sha256(file_bytes).hexdigest()
     if encrypt:
         if not passphrase:
             raise Halt("--encrypt requires a passphrase (INSCRIBE_PASSPHRASE or prompt)")
-        ct, info = encrypt_blob(raw, passphrase)
-        return ct, info, info["plaintext_sha256"], len(raw)
-    return raw, {}, hashlib.sha256(raw).hexdigest(), len(raw)
+        ct, info = encrypt_inscription(file_bytes, passphrase)
+        return ct, info, pt_hash
+    return file_bytes, {}, pt_hash
 
 def build_plan(file_path, network, policy, encrypt=False, passphrase=None,
-               description=""):
+               description="", fee_base_override=None, fee_max_override=None,
+               created_ledger_seq=None):
     check_network_allowed(network, policy)
     if network == "xahau-mainnet":
-        # Spec §6: first Xahau mainnet plan must be priced from a live
-        # threshold probe (which submits mainnet txs). That probe is out
-        # of scope for the v0.2 testnet-proven build — refuse, don't guess.
-        raise Halt("xahau-mainnet pricing requires the live fee-threshold probe "
-                   "(spec §6) — not available in v0.2; refusing to guess a fee")
+        # AUTOPILOT-SPEC §6 deviation (a): Xahau mainnet pricing needs the
+        # live fee-threshold probe, which is separately authorized work.
+        raise Halt("xahau-mainnet pricing requires the live fee-threshold "
+                   "probe (separately authorized) — refusing to guess a fee")
     file_path = os.path.abspath(file_path)
     if not os.path.exists(file_path):
         raise Halt(f"file not found: {file_path}")
-    size = os.path.getsize(file_path)
+    raw = open(file_path, "rb").read()          # read ONCE; enforce on these bytes
+    size = len(raw)
     if size > int(policy["max_file_bytes"]):
         raise Halt(f"file is {size} bytes, policy max_file_bytes is "
                    f"{policy['max_file_bytes']} — plan refused")
-    addr = wallet_address()
-    blob, extra, _pt_hash, _sz = prepare_blob(file_path, encrypt, passphrase)
-    payloads, manifest = build_chunks(blob, os.path.basename(file_path),
-                                      description, extra=extra)
-    schedule = fee_schedule_for(network, policy)
-    fees = [fee_for_chunk(schedule, len(p)) for p in payloads]  # raises if over cap
-    total_fee = sum(fees)
+    addr = wallet_address(network)
+    blob, extra, pt_hash = prepare_blob(raw, encrypt, passphrase)
+    payloads, manifest = build_chunks_v2(blob, os.path.basename(file_path),
+                                         description, extra=extra)
+    band = fee_band_for(network, policy, [len(p) for p in payloads],
+                        base_override=fee_base_override,
+                        max_override=fee_max_override)
     asset = NETWORKS[network]["asset"]
-    plan_cap_drops = int(float(policy["plan_total_cap"][asset]) * 1_000_000)
-    if total_fee > plan_cap_drops:
-        raise Halt(f"plan total fee {total_fee} drops exceeds policy plan_total_cap "
-                   f"{policy['plan_total_cap'][asset]} {asset} ({plan_cap_drops} drops) — plan refused")
-    plan = {"format": "inscribe-plan/1",
+    plan_cap_drops = int(Decimal(str(policy["plan_total_cap"][asset])) * 1_000_000)
+    if band["band_max_drops"] > int(policy["fee_cap_drops"][NETWORKS[network]["family"]]):
+        raise Halt("band max exceeds the policy per-tx fee cap — plan refused")
+    if band["worst_case_total_drops"] > plan_cap_drops:
+        raise Halt(f"plan worst-case total {band['worst_case_total_drops']} drops "
+                   f"exceeds policy plan_total_cap {policy['plan_total_cap'][asset]} "
+                   f"{asset} ({plan_cap_drops} drops) — plan refused")
+    plan = {"format": "inscribe-plan/2",
             "file": os.path.basename(file_path), "file_path": file_path,
             "file_sha256": manifest["sha256"],
-            "plaintext_sha256": manifest.get("plaintext_sha256", manifest["sha256"]),
+            "plaintext_sha256": pt_hash,
             "size_bytes": size,
             "inscribed_size_bytes": len(blob),
             "encrypted": bool(encrypt),
             "enc": extra if encrypt else None,
+            "description": description,
             "network": network, "wallet": addr,
             "chunk_data_bytes": CHUNK_DATA, "total_chunks": len(payloads),
-            "fee_schedule": schedule, "per_chunk_fees_drops": fees,
-            "total_fee_cap_drops": total_fee,
+            "chunk_hashes": [hashlib.sha256(p).hexdigest() for p in payloads],
+            "manifest_sha256": manifest["manifest_sha256"],
+            "inscription_id": inscription_id(manifest),
+            "fee_band": band,
+            "worst_case_total_drops": band["worst_case_total_drops"],
+            "created_ledger_seq": created_ledger_seq,
             "created_at": _now()}
+    validate_plan_schema(plan)
     h = plan_hash(plan)
     env = {"plan": plan, "plan_hash": h}
     with open(_path("plans", h + ".json"), "w") as f:
         json.dump(env, f, indent=2)
-    audit("plan_created", plan_hash=h, network=network, total_chunks=len(payloads),
-          total_fee_drops=total_fee, file_sha256=plan["file_sha256"])
+    audit("plan_created", plan_hash=h, network=network,
+          total_chunks=len(payloads),
+          worst_case_total_drops=band["worst_case_total_drops"],
+          file_sha256=plan["file_sha256"])
     return env
 
 def load_plan(h):
@@ -260,12 +622,17 @@ def load_plan(h):
         raise Halt("plan envelope hash mismatch — plan file was modified; refusing")
     return env
 
+def load_plan_checked(h):
+    env = load_plan(h)
+    validate_plan_schema(env["plan"])
+    return env
+
 # ------------------------------------------------------------------ approvals
 def _approvals_file():
     return _path("approvals.json")
 
 def record_approval(h):
-    load_plan(h)  # must exist and verify
+    load_plan_checked(h)  # must exist, verify, and be schema-valid
     p = _approvals_file()
     approvals = json.load(open(p)) if os.path.exists(p) else {}
     approvals[h] = {"approved_at": _now(),
@@ -289,229 +656,485 @@ def client_for(network):
     from xrpl.clients import JsonRpcClient
     return JsonRpcClient(NETWORKS[network]["url"])
 
+def _rpc(c, req, what):
+    """Fail-closed RPC: any transport/RPC error becomes a Halt."""
+    try:
+        return c.request(req).result
+    except Halt:
+        raise
+    except Exception as e:
+        raise Halt(f"RPC failed during {what}: {type(e).__name__}: {str(e)[:160]}")
+
 def scan_history(c, address):
     from xrpl.models.requests import AccountTx
     txs, marker = [], None
     while True:
         req = AccountTx(account=address, ledger_index_min=-1, ledger_index_max=-1,
-                        limit=200, forward=False, **({"marker": marker} if marker else {}))
-        r = c.request(req).result
+                        limit=200, forward=True, **({"marker": marker} if marker else {}))
+        r = _rpc(c, req, "account_tx scan")
         txs += r["transactions"]; marker = r.get("marker")
         if not marker:
             break
     return txs
 
-def landed_chunks(txs, model_id):
-    """Set of chunk indices (incl. 0=manifest) on-ledger for model_id,
-    each verified against its own per-chunk hash."""
-    landed = {}
-    for e in txs:
-        tx = e["tx_json"] if "tx_json" in e else e.get("tx", {})
-        if tx.get("Account") is None:
-            continue
-        for m in tx.get("Memos", []):
-            memo = m["Memo"]
-            if memo.get("MemoType") != MEMO_TYPE.encode().hex().upper() or "MemoData" not in memo:
-                continue
-            try:
-                u = unpack_chunk(bytes.fromhex(memo["MemoData"]))
-            except Exception:
-                continue
-            if u is None or not u["hash_ok"] or u["model_id"] != model_id:
-                continue
-            landed[u["index"]] = u["data"]
-    return landed
+def server_info(c):
+    from xrpl.models.requests import ServerInfo
+    return _rpc(c, ServerInfo(), "server_info")["info"]
 
-def missing_indices(total_chunks, landed):
-    return [i for i in range(total_chunks) if i not in landed]
+def complete_ledgers_range(c):
+    raw = server_info(c).get("complete_ledgers", "")
+    try:
+        lo, hi = raw.split("-")
+        return int(lo), int(hi)
+    except Exception:
+        raise Halt(f"node did not report a parseable complete_ledgers range ({raw!r})")
 
-# ------------------------------------------------------------------ executor (§7)
+def check_history_coverage(c, floor_ledger):
+    """Resume/fetch refuse when the node cannot prove its validated
+    history covers the inscription window (audit §6)."""
+    if floor_ledger is None:
+        return
+    lo, hi = complete_ledgers_range(c)
+    if lo > floor_ledger:
+        raise Halt(f"node's complete_ledgers starts at {lo}, after the "
+                   f"plan's creation ledger {floor_ledger} — history may be "
+                   f"truncated; refusing to trust this scan")
+
 def _account_info(c, addr):
     from xrpl.models.requests import AccountInfo
-    return c.request(AccountInfo(account=addr, ledger_index="validated")).result["account_data"]
+    return _rpc(c, AccountInfo(account=addr, ledger_index="validated"),
+                "account_info")["account_data"]
 
-def _current_ledger(c):
-    from xrpl.models.requests import ServerInfo
-    return c.request(ServerInfo()).result["info"]["validated_ledger"]["seq"]
+def reserve_drops(c, addr):
+    """Live reserve requirement: (base + owner_reserve x OwnerCount),
+    read from the network at run time (audit §3)."""
+    info = server_info(c)
+    led = info["validated_ledger"]
+    base = led.get("reserve_base_xrp", led.get("reserve_base_xahau"))
+    inc = led.get("reserve_inc_xrp", led.get("reserve_inc_xahau"))
+    if base is None or inc is None:
+        base, inc = Decimal("1"), Decimal("0.2")   # documented fallback
+    owner_count = int(_account_info(c, addr).get("OwnerCount", 0))
+    drops = (Decimal(str(base)) + Decimal(str(inc)) * owner_count) * 1_000_000
+    return int(drops)
 
-def execute_plan(h, max_batches=None):
-    """Run (or resume) an approved plan. Returns a result dict.
-    max_batches: stop cleanly after N validated batches (drill/testing)."""
-    policy = load_policy()
-    env = load_plan(h)
-    plan = env["plan"]
-    if not is_approved(h):
-        raise Halt(f"plan {h} has no recorded approval — inscribe-approve it first")
-    check_network_allowed(plan["network"], policy)
-    # --- re-derive everything from the actual file (spec §2)
-    if not os.path.exists(plan["file_path"]):
-        raise Halt(f"plan file is gone: {plan['file_path']}")
-    passphrase = get_passphrase() if plan["encrypted"] else None
-    if plan["encrypted"]:
-        # reproduce the exact ciphertext using the plan's salt/nonce
-        raw = open(plan["file_path"], "rb").read()
-        ct, _info = encrypt_blob(raw, passphrase,
-                                 salt=bytes.fromhex(plan["enc"]["salt"]),
-                                 nonce=bytes.fromhex(plan["enc"]["nonce"]))
-        blob = ct
-    else:
-        blob = open(plan["file_path"], "rb").read()
-    payloads, manifest = build_chunks(blob, plan["file"],
-                                      extra=plan["enc"] or {})
-    if manifest["sha256"] != plan["file_sha256"] or len(payloads) != plan["total_chunks"]:
-        raise Halt("file no longer matches the approved plan (hash/chunk-count "
-                   "mismatch) — build a new plan and get a new approval")
-    fees = [fee_for_chunk(plan["fee_schedule"], len(p)) for p in payloads]
-    if fees != plan["per_chunk_fees_drops"]:
-        raise Halt("re-derived fees differ from the approved plan — new plan required")
-    # --- policy re-check (spec §4: enforced at run time too)
-    if plan["size_bytes"] > int(policy["max_file_bytes"]):
-        raise Halt("plan file size exceeds current policy max_file_bytes")
-    fam = NETWORKS[plan["network"]]["family"]
-    if max(fees) > int(policy["fee_cap_drops"][fam]):
-        raise Halt("plan per-tx fee exceeds current policy fee cap")
-    asset = NETWORKS[plan["network"]]["asset"]
-    if plan["total_fee_cap_drops"] > int(float(policy["plan_total_cap"][asset]) * 1_000_000):
-        raise Halt("plan total fee exceeds current policy plan_total_cap")
-    # --- wallet + balance + native-only checks (spec §3)
-    wallet = load_wallet()
-    if wallet.classic_address != plan["wallet"]:
-        raise Halt("loaded wallet does not match the plan's wallet")
-    c = client_for(plan["network"])
-    info = _account_info(c, plan["wallet"])
-    balance = int(info["Balance"])
-    from xrpl.models.requests import AccountLines
-    lines = c.request(AccountLines(account=plan["wallet"])).result.get("lines", [])
-    nonzero = [l for l in lines if float(l["balance"]) != 0.0]
-    if nonzero:
-        raise Halt(f"wallet holds {len(nonzero)} non-native asset(s) — inscription "
-                   f"wallets hold native funds only (spec §3); refusing")
-    # --- resume by scan (spec §7): ledger is the source of truth
-    model_id = bytes.fromhex(plan["file_sha256"])[:16]
-    landed = landed_chunks(scan_history(c, plan["wallet"]), model_id)
-    missing = missing_indices(plan["total_chunks"], landed)
-    spent_before = sum(plan["per_chunk_fees_drops"][i] for i in landed)
-    remaining_cost = sum(plan["per_chunk_fees_drops"][i] for i in missing)
-    if balance - RESERVE_DROPS < remaining_cost:
-        raise Halt(f"balance {balance} drops cannot cover remaining fees "
-                   f"{remaining_cost} + reserve {RESERVE_DROPS} — fund the wallet")
-    resumed = len(landed) > 0 and len(missing) > 0
-    audit("run_resumed" if resumed else "run_started", plan_hash=h,
-          chunks_landed=len(landed), chunks_remaining=len(missing))
-    print(f"plan {h[:16]}… network={plan['network']} landed={len(landed)} "
-          f"remaining={len(missing)} fees_spent_before={spent_before}")
-    if not missing:
-        audit("run_complete", plan_hash=h, total_chunks=plan["total_chunks"],
-              total_fee_drops=spent_before, note="already fully on-ledger")
-        return {"plan_hash": h, "status": "already_complete",
-                "chunks_total": plan["total_chunks"], "chunks_landed": len(landed),
-                "total_fee_drops": spent_before, "first_tx": None, "last_tx": None}
-    # --- submit missing in batches
-    from xrpl.models.transactions import AccountSet, Memo
-    from xrpl.transaction import sign, submit
-    from xrpl.utils import str_to_hex
-    net = NETWORKS[plan["network"]]
-    ckpt_path = _path("runs", h + ".json")
-    ckpt = {"plan_hash": h, "batches": [], "first_tx": None, "last_tx": None,
-            "fees_paid_this_process": 0}
-    if os.path.exists(ckpt_path):
-        ckpt = json.load(open(ckpt_path))
-    batches_done = 0
-    total_paid = spent_before
-    idx = 0
-    while idx < len(missing):
-        if max_batches is not None and batches_done >= max_batches:
-            audit("run_interrupted", plan_hash=h, reason="max_batches_reached",
-                  chunks_landed=plan["total_chunks"] - (len(missing) - idx))
-            _save_ckpt(ckpt_path, ckpt)
-            return {"plan_hash": h, "status": "interrupted",
-                    "chunks_total": plan["total_chunks"],
-                    "chunks_landed": plan["total_chunks"] - (len(missing) - idx),
-                    "total_fee_drops": total_paid,
-                    "first_tx": ckpt["first_tx"], "last_tx": ckpt["last_tx"]}
-        batch = missing[idx:idx + BATCH_SIZE]
-        seq0 = _account_info(c, plan["wallet"])["Sequence"]
-        lls = _current_ledger(c) + 400
-        fee_map = {ci: plan["per_chunk_fees_drops"][ci] for ci in batch}
-        results = _submit_batch(c, wallet, plan, batch, payloads, fee_map, seq0, lls,
-                                sign, submit, AccountSet, Memo, str_to_hex, net)
-        bad = [r for r in results if not r["ok"]]
-        if bad:
-            audit("run_halted", plan_hash=h, reason=f"batch rejected: {bad[0]}")
-            _save_ckpt(ckpt_path, ckpt)
-            raise Halt(f"batch submission failed: {bad[0]} — run halted; "
-                       f"resume re-scans the ledger and submits only what's missing")
-        batch_fees = sum(r["fee"] for r in results)
-        total_paid += batch_fees
-        if total_paid > plan["total_fee_cap_drops"]:
-            audit("run_halted", plan_hash=h, reason="total fee would exceed plan cap")
-            raise Halt("total fees paid exceed the approved plan's total_fee_cap_drops")
-        # wait for the batch's last sequence to validate
-        _wait_sequence(c, plan["wallet"], seq0 + len(batch))
-        ckpt["batches"].append({"chunks": batch, "fees_drops": batch_fees,
-                                 "at": _now()})
-        ckpt["first_tx"] = ckpt["first_tx"] or results[0]["hash"]
-        ckpt["last_tx"] = results[-1]["hash"]
-        ckpt["fees_paid_this_process"] += batch_fees
-        _save_ckpt(ckpt_path, ckpt)
-        audit("batch_validated", plan_hash=h, count=len(batch), fees_drops=batch_fees)
-        print(f"batch validated: {len(batch)} chunks, {batch_fees} drops "
-              f"(total paid {total_paid})")
-        idx += BATCH_SIZE
-        batches_done += 1
-    # --- final verification by fresh scan
-    landed = landed_chunks(scan_history(c, plan["wallet"]), model_id)
-    still = missing_indices(plan["total_chunks"], landed)
-    if still:
-        raise Halt(f"after submission, chunks still missing on-ledger: {still[:10]}…")
-    audit("run_complete", plan_hash=h, total_chunks=plan["total_chunks"],
-          total_fee_drops=total_paid, first_tx=ckpt["first_tx"], last_tx=ckpt["last_tx"])
-    return {"plan_hash": h, "status": "complete",
-            "chunks_total": plan["total_chunks"], "chunks_landed": len(landed),
-            "total_fee_drops": total_paid,
-            "first_tx": ckpt["first_tx"], "last_tx": ckpt["last_tx"]}
+def check_wallet_purity(c, addr, mainnet):
+    """Dedicated-wallet purity (audit §5b): paginated trustline scan and
+    NFT check, fail-closed on RPC error. Any nonzero IOU balance or held
+    NFT refuses MAINNET runs and is reported on testnet runs."""
+    from xrpl.models.requests import AccountLines, AccountNFTs
+    lines, marker = [], None
+    while True:
+        req = AccountLines(account=addr, limit=200,
+                           **({"marker": marker} if marker else {}))
+        r = _rpc(c, req, "account_lines (purity)")
+        lines += r.get("lines", []); marker = r.get("marker")
+        if not marker:
+            break
+    nonzero = [l for l in lines if Decimal(str(l["balance"])) != 0]
+    nfts, marker, nft_err = [], None, None
+    while True:
+        req = AccountNFTs(account=addr, limit=100,
+                          **({"marker": marker} if marker else {}))
+        try:
+            r = c.request(req).result
+        except Exception as e:
+            nft_err = f"{type(e).__name__}: {str(e)[:120]}"
+            break
+        nfts += r.get("account_nfts", []); marker = r.get("marker")
+        if not marker:
+            break
+    if nft_err and mainnet:
+        raise Halt(f"NFT purity check failed on mainnet (fail-closed): {nft_err}")
+    report = {"trustlines_total": len(lines),
+              "nonzero_trustlines": len(nonzero),
+              "nfts_held": len(nfts),
+              "nft_check_error": nft_err}
+    if mainnet and (nonzero or nfts):
+        raise Halt(f"wallet is not pure: {len(nonzero)} nonzero trustline(s), "
+                   f"{len(nfts)} NFT(s) — inscription wallets hold native "
+                   f"funds only; refusing mainnet run")
+    if nonzero or nfts:
+        print(f"purity note: wallet holds {len(nonzero)} nonzero trustline(s) "
+              f"and {len(nfts)} NFT(s) (reported; testnet run continues)")
+    return report
 
+def reconcile_tx(c, tx_hash, lls_hint=None):
+    """Reconcile ONE submitted tx by hash against its final validated
+    outcome (audit §3). Returns {"state": validated|pending|expired,
+    "result": str|None, "fee_drops": int}."""
+    from xrpl.models.requests import Tx
+    try:
+        r = c.request(Tx(transaction=tx_hash)).result
+    except Exception:
+        r = None
+    if r and r.get("validated"):
+        meta = r.get("meta") or {}
+        txj = r.get("tx_json") or r.get("tx") or {}
+        return {"state": "validated",
+                "result": meta.get("TransactionResult"),
+                "fee_drops": int(txj.get("Fee", "0"))}
+    if lls_hint is not None:
+        from xrpl.models.requests import ServerInfo
+        try:
+            seq = c.request(ServerInfo()).result["info"]["validated_ledger"]["seq"]
+        except Exception:
+            seq = None
+        if seq is not None and seq > lls_hint + 5:
+            return {"state": "expired", "result": None, "fee_drops": 0}
+    return {"state": "pending", "result": None, "fee_drops": 0}
+
+# ------------------------------------------------------------- executor lock
+class ExecutorLock:
+    """Exclusive executor lock per network (audit §3): one run at a
+    time per wallet+network; stale locks (dead pid) are reclaimed."""
+    def __init__(self, network, plan_hash_):
+        self.network = network
+        self.plan_hash = plan_hash_
+        self.path = _path("locks", f"{network}.lock")
+        self.acquired = False
+
+    def acquire(self):
+        rec = {"pid": os.getpid(), "plan_hash": self.plan_hash,
+               "network": self.network, "acquired_at": _now()}
+        for _attempt in range(2):
+            try:
+                fd = os.open(self.path, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600)
+                with os.fdopen(fd, "w") as f:
+                    json.dump(rec, f)
+                self.acquired = True
+                return
+            except FileExistsError:
+                try:
+                    old = json.load(open(self.path))
+                    pid = int(old["pid"])
+                    os.kill(pid, 0)     # raises if the pid is dead
+                    raise Halt(f"an executor is already running for "
+                               f"{self.network} (pid {pid}, plan "
+                               f"{old.get('plan_hash', '?')[:16]}…) — refusing "
+                               f"concurrent execution")
+                except (ProcessLookupError, PermissionError):
+                    os.remove(self.path)   # stale lock — reclaim
+                except Halt:
+                    raise
+                except Exception:
+                    raise Halt(f"unreadable executor lock at {self.path} — refusing")
+        raise Halt("could not acquire the executor lock")
+
+    def release(self):
+        if self.acquired and os.path.exists(self.path):
+            try:
+                if json.load(open(self.path)).get("pid") == os.getpid():
+                    os.remove(self.path)
+            except Exception:
+                pass
+        self.acquired = False
+
+# ------------------------------------------------------------------ executor
 def _save_ckpt(path, ckpt):
     tmp = path + ".tmp"
     with open(tmp, "w") as f:
         json.dump(ckpt, f, indent=2)
     os.replace(tmp, path)
 
-def _submit_batch(c, wallet, plan, batch, payloads, fee_map, seq0, lls,
-                  sign, submit, AccountSet, Memo, str_to_hex, net):
-    """Sign a batch with contiguous sequences and submit in parallel.
-    On telINSUF_FEE_P, escalate that tx's fee (x2) within schedule+cap
-    and retry once (spec §6); anything else is a hard failure."""
+def _analyze(entries, plan, payloads):
+    """(landed_indices, spent_actual_drops) from a history scan.
+    A chunk counts as landed ONLY on byte-exact equality with the
+    approved plan's payload for that index, from a provenance-valid
+    tx (H-02). spent_actual counts the real fees of every validated
+    tx from this wallet carrying the plan's model_id — successes,
+    failures, and duplicates alike (§3)."""
+    model_id = bytes.fromhex(plan["file_sha256"])[:16]
+    by_model = collect_chunks(entries, plan["wallet"])
+    slot = by_model.get(model_id.hex()) or {"manifest": None, "chunks": {},
+                                            "conflicts": []}
+    landed = set()
+    if slot["manifest"] is not None \
+            and canonical_json(slot["manifest"]) == payloads[0][HEADER_LEN:]:
+        landed.add(0)
+    for idx, data in slot["chunks"].items():
+        if 0 < idx < len(payloads) and data == payloads[idx][HEADER_LEN:]:
+            landed.add(idx)
+    spent = validated_fees_for_model(entries, plan["wallet"], model_id)
+    return landed, spent, slot.get("conflicts", [])
+
+def execute_plan(h, max_batches=None):
+    """Run (or resume) an approved plan. Returns a result dict.
+    max_batches: stop cleanly after N reconciled batches (drills)."""
+    env = load_plan_checked(h)
+    plan = env["plan"]
+    if plan["network"] == "xahau-mainnet":
+        # audit §5(a): executor-level refusal, not just the planner's
+        raise Halt("xahau-mainnet is refused at the EXECUTOR level: its "
+                   "live fee-threshold probe does not exist yet and needs "
+                   "its own per-plan authorization")
+    if not is_approved(h):
+        raise Halt(f"plan {h} has no recorded approval — inscribe-approve it first")
+    policy, pinfo = effective_policy()
+    check_network_allowed(plan["network"], policy)
+    # --- re-derive everything from the actual file bytes (audit §2)
+    if not os.path.exists(plan["file_path"]):
+        raise Halt(f"plan file is gone: {plan['file_path']}")
+    raw = open(plan["file_path"], "rb").read()      # read ONCE
+    if len(raw) != plan["size_bytes"]:
+        raise Halt(f"file size changed since planning ({len(raw)} != "
+                   f"{plan['size_bytes']}) — new plan required")
+    if len(raw) > int(policy["max_file_bytes"]):
+        raise Halt("file exceeds the current policy max_file_bytes")
+    passphrase = None
+    if plan["encrypted"]:
+        # §4.1: verify the plaintext hash BEFORE any re-encryption
+        if hashlib.sha256(raw).hexdigest() != plan["plaintext_sha256"]:
+            raise Halt("plaintext changed under the plan's existing "
+                       "salt/nonce — re-encryption would reuse a GCM "
+                       "key/nonce pair on different plaintext; build a "
+                       "NEW plan (fresh salt/nonce) instead")
+        passphrase = get_passphrase()
+        blob, _info = encrypt_inscription(
+            raw, passphrase, salt=bytes.fromhex(plan["enc"]["salt"]),
+            nonce=bytes.fromhex(plan["enc"]["nonce"]))
+    else:
+        if hashlib.sha256(raw).hexdigest() != plan["file_sha256"]:
+            raise Halt("file hash no longer matches the approved plan — new plan required")
+        blob = raw
+    payloads, manifest = build_chunks_v2(blob, plan["file"],
+                                         plan.get("description", ""),
+                                         extra=plan["enc"] or {})
+    if manifest["sha256"] != plan["file_sha256"] \
+            or manifest["manifest_sha256"] != plan["manifest_sha256"] \
+            or len(payloads) != plan["total_chunks"]:
+        raise Halt("rebuilt inscription does not match the approved plan")
+    payload_hashes = [hashlib.sha256(p).hexdigest() for p in payloads]
+    if payload_hashes != plan["chunk_hashes"]:
+        raise Halt("rebuilt chunk payloads differ from the approved plan's "
+                   "payload binding — new plan required")
+    band = fee_band_compute(plan["network"], plan["fee_band"]["cap_drops"],
+                            [len(p) for p in payloads],
+                            base_override=plan["fee_band"]["base_override"],
+                            max_override=plan["fee_band"]["max_override"])
+    if band["per_chunk_base_fees"] != plan["fee_band"]["per_chunk_base_fees"] \
+            or band["per_chunk_max_fees"] != plan["fee_band"]["per_chunk_max_fees"]:
+        raise Halt("re-derived fee band differs from the approved plan — new plan required")
+    # pre-flight: the band must at least cover its own base fees, checked
+    # before ANY signature (a below-requirement band halts with zero
+    # submissions — FIX-SPEC band drill)
+    for i, (b, m) in enumerate(zip(band["per_chunk_base_fees"],
+                                   band["per_chunk_max_fees"])):
+        if b > m:
+            raise Halt(f"fee band for chunk {i} is unusable: base {b} drops "
+                       f"> band max {m} drops — halting pre-signature; "
+                       f"a fresh plan with an adequate band is required")
+    # --- policy re-check against the CURRENT (verified) policy
+    fam = NETWORKS[plan["network"]]["family"]
+    if band["band_max_drops"] > int(policy["fee_cap_drops"][fam]):
+        raise Halt("plan band max exceeds the current policy per-tx fee cap")
+    asset = NETWORKS[plan["network"]]["asset"]
+    if plan["worst_case_total_drops"] > int(Decimal(str(policy["plan_total_cap"][asset])) * 1_000_000):
+        raise Halt("plan worst-case total exceeds the current policy plan_total_cap")
+    # --- wallet
+    wallet = load_wallet(plan["network"])
+    if wallet.classic_address != plan["wallet"]:
+        raise Halt("loaded wallet does not match the plan's wallet")
+    net = NETWORKS[plan["network"]]
+    c = client_for(plan["network"])
+    lock = ExecutorLock(plan["network"], h)
+    lock.acquire()
+    ckpt_path = _path("runs", h + ".json")
+    ckpt = {"plan_hash": h, "submitted": [], "reconciled": {}, "batches": []}
+    if os.path.exists(ckpt_path):
+        ckpt = json.load(open(ckpt_path))
+    try:
+        purity = check_wallet_purity(c, plan["wallet"], net["mainnet"])
+        # reconcile anything a previous process left outstanding (§3)
+        _reconcile_outstanding(c, ckpt, ckpt_path, wait=False)
+        check_history_coverage(c, plan["created_ledger_seq"])
+        entries = scan_history(c, plan["wallet"])
+        landed, spent_actual, conflicts = _analyze(entries, plan, payloads)
+        if conflicts:
+            audit("chunk_conflicts_ignored", plan_hash=h, indices=conflicts[:20])
+        missing = [i for i in range(plan["total_chunks"]) if i not in landed]
+        resumed = 0 < len(landed) < plan["total_chunks"]
+        audit("run_resumed" if resumed else "run_started", plan_hash=h,
+              chunks_landed=len(landed), chunks_remaining=len(missing),
+              fees_spent_actual_drops=spent_actual)
+        print(f"plan {h[:16]}… network={plan['network']} landed={len(landed)} "
+              f"remaining={len(missing)} fees_spent_actual={spent_actual} drops")
+        if not missing:
+            audit("run_complete", plan_hash=h, total_chunks=plan["total_chunks"],
+                  total_fee_drops=spent_actual, note="already fully on-ledger")
+            return {"plan_hash": h, "status": "already_complete",
+                    "chunks_total": plan["total_chunks"],
+                    "chunks_landed": len(landed),
+                    "total_fee_drops": spent_actual,
+                    "fees_spent_actual_drops": spent_actual,
+                    "purity": purity,
+                    "first_tx": None, "last_tx": None}
+        batches_done = 0
+        rounds = 0
+        while missing:
+            if max_batches is not None and batches_done >= max_batches:
+                audit("run_interrupted", plan_hash=h, reason="max_batches_reached",
+                      chunks_landed=plan["total_chunks"] - len(missing))
+                _save_ckpt(ckpt_path, ckpt)
+                return {"plan_hash": h, "status": "interrupted",
+                        "chunks_total": plan["total_chunks"],
+                        "chunks_landed": plan["total_chunks"] - len(missing),
+                        "total_fee_drops": spent_actual,
+                        "fees_spent_actual_drops": spent_actual,
+                        "first_tx": ckpt["batches"][0]["tx_hashes"][0] if ckpt["batches"] else None,
+                        "last_tx": ckpt["batches"][-1]["tx_hashes"][-1] if ckpt["batches"] else None}
+            # ---- per-batch re-verification (audit §3): policy signature,
+            # lock state, balance and live reserves are re-read before
+            # EVERY batch; a mid-run relock or policy change stops the
+            # run at this batch boundary.
+            policy, _pi = effective_policy()
+            check_network_allowed(plan["network"], policy)
+            if band["band_max_drops"] > int(policy["fee_cap_drops"][fam]):
+                raise Halt("policy per-tx fee cap changed mid-run below the "
+                           "plan's band max — halting at batch boundary")
+            info = _account_info(c, plan["wallet"])
+            balance = int(info["Balance"])
+            reserve = reserve_drops(c, plan["wallet"])
+            remaining_worst = sum(band["per_chunk_max_fees"][i] for i in missing)
+            if balance - reserve < remaining_worst:
+                raise Halt(f"balance {balance} − live reserve {reserve} cannot "
+                           f"cover the remaining worst-case fees "
+                           f"{remaining_worst} — fund the wallet")
+            batch = missing[:BATCH_SIZE]
+            seq0 = int(info["Sequence"])
+            lls = server_info(c)["validated_ledger"]["seq"] + LEDGER_WINDOW
+            committed = spent_actual + _inflight_fees(ckpt)
+            results = _submit_batch(c, wallet, plan, batch, payloads, band,
+                                    seq0, lls, committed, ckpt, ckpt_path)
+            _save_ckpt(ckpt_path, ckpt)
+            _reconcile_outstanding(c, ckpt, ckpt_path, wait=True)
+            batches_done += 1
+            rounds += 1
+            entries = scan_history(c, plan["wallet"])
+            new_landed, spent_actual, _cf = _analyze(entries, plan, payloads)
+            progress = len(new_landed) - len(landed)
+            landed = new_landed
+            missing = [i for i in range(plan["total_chunks"]) if i not in landed]
+            ckpt["batches"].append(
+                {"chunks": batch,
+                 "tx_hashes": [r["hash"] for r in results if r.get("hash")],
+                 "at": _now()})
+            _save_ckpt(ckpt_path, ckpt)
+            audit("batch_reconciled", plan_hash=h, count=len(batch),
+                  progress=progress, fees_spent_actual_drops=spent_actual)
+            print(f"batch reconciled: {len(batch)} submitted, {progress} newly "
+                  f"landed, spent_actual={spent_actual} (landed "
+                  f"{len(landed)}/{plan['total_chunks']})")
+            if progress <= 0 and missing:
+                raise Halt("batch made no progress — halting; resume re-scans "
+                           "and retries what is actually missing")
+        audit("run_complete", plan_hash=h, total_chunks=plan["total_chunks"],
+              total_fee_drops=spent_actual)
+        return {"plan_hash": h, "status": "complete",
+                "chunks_total": plan["total_chunks"],
+                "chunks_landed": len(landed),
+                "total_fee_drops": spent_actual,
+                "fees_spent_actual_drops": spent_actual,
+                "purity": purity,
+                "first_tx": ckpt["batches"][0]["tx_hashes"][0] if ckpt["batches"] else None,
+                "last_tx": ckpt["batches"][-1]["tx_hashes"][-1] if ckpt["batches"] else None}
+    finally:
+        lock.release()
+
+def _inflight_fees(ckpt):
+    rec = ckpt.get("reconciled", {})
+    return sum(int(s["fee"]) for s in ckpt.get("submitted", [])
+               if s["hash"] not in rec)
+
+def _reconcile_outstanding(c, ckpt, ckpt_path, wait):
+    """Reconcile every submitted-but-unreconciled tx BY HASH (§3).
+    Unresolved submissions block new signing until they validate or
+    expire by LastLedgerSequence."""
+    pending = [s for s in ckpt.get("submitted", [])
+               if s["hash"] not in ckpt.get("reconciled", {})]
+    if not pending:
+        return
+    deadline = time.time() + (RECONCILE_TIMEOUT_S if wait else 6)
+    for s in pending:
+        while True:
+            out = reconcile_tx(c, s["hash"], lls_hint=s.get("lls"))
+            if out["state"] == "validated":
+                ckpt["reconciled"][s["hash"]] = {
+                    "result": out["result"], "fee_drops": out["fee_drops"],
+                    "chunk": s["chunk"]}
+                break
+            if out["state"] == "expired":
+                ckpt["reconciled"][s["hash"]] = {
+                    "result": "expired_unvalidated", "fee_drops": 0,
+                    "chunk": s["chunk"]}
+                break
+            if time.time() > deadline:
+                _save_ckpt(ckpt_path, ckpt)
+                raise Halt(f"unresolved submission {s['hash']} (chunk "
+                           f"{s['chunk']}) blocks new signing until it "
+                           f"validates or expires by LastLedgerSequence — "
+                           f"re-run to reconcile")
+            time.sleep(2)
+    _save_ckpt(ckpt_path, ckpt)
+
+def _submit_batch(c, wallet, plan, batch, payloads, band, seq0, lls,
+                  committed, ckpt, ckpt_path):
+    """Sign a batch with contiguous sequences, submit in parallel.
+
+    H-01: before EVERY signature, assert the tx fee is within its band
+    max AND spent_actual + in-flight + fee <= the approved worst-case
+    total. On telINSUF_FEE_P, escalate that tx within its band
+    (doubling); needing more than the band max halts the run — a fee
+    increase beyond the band requires a fresh plan."""
+    from xrpl.models.transactions import AccountSet, Memo
+    from xrpl.transaction import sign, submit
+    from xrpl.utils import str_to_hex
+    net = NETWORKS[plan["network"]]
+    worst = plan["worst_case_total_drops"]
+
     def build(ci, fee, seq):
         kw = {"account": plan["wallet"], "sequence": seq, "fee": str(fee),
               "last_ledger_sequence": lls,
-              "memos": [Memo(memo_type=str_to_hex(MEMO_TYPE),
+              "memos": [Memo(memo_type=str_to_hex("M1"),
                              memo_data=payloads[ci].hex().upper())]}
         if net["network_id"]:
             kw["network_id"] = net["network_id"]
         return sign(AccountSet(**kw), wallet)
+
+    # ---- sign sequentially in the main thread; budget asserted per
+    # signature. `running` tracks spent_actual + in-flight + everything
+    # signed so far in this batch (conservative: a signed tx counts
+    # against the budget even if submission later fails locally).
+    signed = []          # (chunk_index, fee, signed_tx)
+    running = committed
+    for k, ci in enumerate(batch):
+        fee = band["per_chunk_base_fees"][ci]
+        cap_i = band["per_chunk_max_fees"][ci]
+        if fee > cap_i:
+            raise Halt(f"chunk {ci}: base fee {fee} exceeds its band max {cap_i}")
+        if running + fee > worst:
+            raise Halt(f"budget assertion failed BEFORE signing chunk {ci}: "
+                       f"committed {running} + fee {fee} > approved "
+                       f"worst-case total {worst} — nothing from this batch "
+                       f"was submitted")
+        signed.append((ci, fee, build(ci, fee, seq0 + k)))
+        running += fee
+    # ---- submit in parallel
     results = [None] * len(batch)
     def work(k):
-        ci = batch[k]
-        fee = fee_map[ci]
-        stx = build(ci, fee, seq0 + k)
+        ci, fee, stx = signed[k]
         r = submit(stx, c).result
         eng = r.get("engine_result")
+        tx_hash = r.get("tx_json", {}).get("hash")
         if eng == "telINSUF_FEE_P":
-            cap = int(plan["fee_schedule"]["cap_drops"])
-            fee2 = min(cap, fee * 2)
-            if fee2 > fee:
-                r = submit(build(ci, fee2, seq0 + k), c).result
-                eng = r.get("engine_result"); fee = fee2
-        # terPRE_SEQ is provisional, NOT a rejection: measured live
-        # (spike rate test + v0.2 run (a)) — the node holds the tx and
-        # applies it when its predecessor lands; all such txs validated.
-        # The post-batch sequence wait + final history scan are the
-        # real verification that every chunk actually landed.
-        results[k] = {"chunk": ci, "fee": fee,
-                      "engine_result": eng,
-                      "hash": r.get("tx_json", {}).get("hash"),
-                      "ok": eng in ("tesSUCCESS", "terQUEUED", "terPRE_SEQ")}
+            results[k] = {"chunk": ci, "fee": fee, "engine_result": eng,
+                          "hash": None, "needs_escalation": True}
+        elif eng in ("tesSUCCESS", "terQUEUED", "terPRE_SEQ"):
+            results[k] = {"chunk": ci, "fee": fee, "engine_result": eng,
+                          "hash": tx_hash}
+        else:
+            results[k] = {"chunk": ci, "fee": fee, "engine_result": eng,
+                          "hash": None, "submit_failed": True}
     threads = []
     sem = threading.Semaphore(WORKERS)
     def guarded(k):
@@ -519,19 +1142,115 @@ def _submit_batch(c, wallet, plan, batch, payloads, fee_map, seq0, lls,
             try:
                 work(k)
             except Exception as e:
-                results[k] = {"chunk": batch[k], "fee": fee_map[batch[k]],
+                results[k] = {"chunk": batch[k], "fee": signed[k][1],
                               "engine_result": f"EXCEPTION:{str(e)[:100]}",
-                              "hash": None, "ok": False}
+                              "hash": None, "submit_failed": True}
     threads = [threading.Thread(target=guarded, args=(k,)) for k in range(len(batch))]
     for t in threads: t.start()
     for t in threads: t.join()
+    # ---- record accepted submissions in the checkpoint immediately
+    for k, r in enumerate(results):
+        if r.get("hash"):
+            ckpt["submitted"].append({"hash": r["hash"], "chunk": r["chunk"],
+                                      "fee": r["fee"], "seq": seq0 + k,
+                                      "lls": lls})
+    _save_ckpt(ckpt_path, ckpt)
+    # ---- escalate telINSUF_FEE_P within the band, sequentially
+    seq_by_chunk = {ci: seq0 + k for k, ci in enumerate(batch)}
+    for k, r in enumerate(results):
+        if not r.get("needs_escalation"):
+            continue
+        ci = r["chunk"]
+        cap_i = band["per_chunk_max_fees"][ci]
+        fee = r["fee"]
+        while True:
+            fee2 = min(cap_i, fee * 2 if fee > 0 else 1)
+            if fee2 <= fee:
+                raise Halt(f"chunk {ci}: the network requires more than the "
+                           f"band max {cap_i} drops (base {band['per_chunk_base_fees'][ci]} "
+                           f"already rejected) — a fee increase beyond the "
+                           f"approved band requires a fresh plan")
+            if running + fee2 > worst:
+                raise Halt(f"escalation of chunk {ci} to {fee2} drops would "
+                           f"exceed the approved worst-case total {worst} "
+                           f"(committed {running}) — halting before signature")
+            stx = build(ci, fee2, seq_by_chunk[ci])
+            running += fee2
+            r2 = submit(stx, c).result
+            eng2 = r2.get("engine_result")
+            if eng2 == "telINSUF_FEE_P":
+                fee = fee2
+                continue
+            if eng2 in ("tesSUCCESS", "terQUEUED", "terPRE_SEQ"):
+                tx_hash = r2.get("tx_json", {}).get("hash")
+                ckpt["submitted"].append({"hash": tx_hash, "chunk": ci,
+                                          "fee": fee2,
+                                          "seq": seq_by_chunk[ci], "lls": lls})
+                _save_ckpt(ckpt_path, ckpt)
+                results[k] = {"chunk": ci, "fee": fee2, "engine_result": eng2,
+                              "hash": tx_hash, "escalated": True}
+                break
+            results[k] = {"chunk": ci, "fee": fee2, "engine_result": eng2,
+                          "hash": None, "submit_failed": True}
+            break
     return results
 
-def _wait_sequence(c, addr, target_seq, timeout=240):
-    t0 = time.time()
-    while time.time() - t0 < timeout:
-        if _account_info(c, addr)["Sequence"] >= target_seq:
-            return
-        time.sleep(1.5)
-    raise Halt(f"sequence did not reach {target_seq} within {timeout}s — "
-               f"possible sequence gap; resume will re-scan and retry")
+# ------------------------------------------------------------------ fetch
+def parse_identifier(identifier):
+    """Normalize a trusted inscription identifier (H-02):
+    32-hex model id, 64-hex content sha256, or
+    '<sha256>:<manifest_sha256>'."""
+    identifier = identifier.strip().lower()
+    if ":" in identifier:
+        sha, man = identifier.split(":", 1)
+        if len(sha) != 64 or len(man) != 64:
+            raise Halt("inscription id must be <64-hex sha256>:<64-hex manifest_sha256>")
+        return {"model_id": bytes.fromhex(sha)[:16], "sha256": sha,
+                "manifest_sha256": man}
+    if len(identifier) == 64:
+        return {"model_id": bytes.fromhex(identifier)[:16],
+                "sha256": identifier, "manifest_sha256": None}
+    if len(identifier) == 32:
+        return {"model_id": bytes.fromhex(identifier), "sha256": None,
+                "manifest_sha256": None}
+    raise Halt("identifier must be a 32-hex model id, a 64-hex sha256, or "
+               "an inscription id <sha256>:<manifest_sha256>")
+
+def fetch_inscription(network, account, identifier, outfile,
+                      passphrase=None, max_file_bytes=26214400):
+    """Reassemble an inscription from the origin account's history with
+    provenance checks (H-02) and strict XMDL validation (§6). The
+    reconstruction is verified against the trusted identifier; an
+    account scan alone is never sufficient evidence."""
+    from xrpl_inscribe import join_chunks
+    ident = parse_identifier(identifier)
+    c = client_for(network)
+    entries = scan_history(c, account)
+    by_model = collect_chunks(entries, account)
+    slot = by_model.get(ident["model_id"].hex())
+    if slot is None or slot["manifest"] is None:
+        raise Halt("no provenance-valid XMDL manifest from that account for "
+                   "that identifier (foreign-account memos are ignored)")
+    manifest = slot["manifest"]
+    validate_manifest(manifest, max_file_bytes=max_file_bytes)
+    if ident["sha256"] and manifest["sha256"] != ident["sha256"]:
+        raise Halt("manifest content hash does not match the trusted identifier")
+    if ident["manifest_sha256"] \
+            and manifest.get("manifest_sha256") != ident["manifest_sha256"]:
+        raise Halt("manifest_sha256 does not match the trusted inscription id")
+    blob = join_chunks(slot["chunks"], manifest)
+    out = blob
+    if manifest.get("encrypted"):
+        if passphrase is None:
+            passphrase = get_passphrase()
+        out = decrypt_inscription(blob, manifest, passphrase)
+    with open(outfile, "wb") as f:
+        f.write(out)
+    return {"account": account, "network": network,
+            "inscription_id": manifest.get("manifest_sha256") and
+                f"{manifest['sha256']}:{manifest['manifest_sha256']}",
+            "filename": manifest["filename"],
+            "size_bytes": len(out), "sha256": manifest["sha256"],
+            "chunks_scanned_txs": len(entries),
+            "conflicts_ignored": slot.get("conflicts", []),
+            "outfile": outfile}

@@ -1,7 +1,8 @@
 #!/usr/bin/env python3
 """inscribe-approve — record the human's approval of one exact plan hash.
 The approval itself is the human's word in chat; this command only
-records the hash that was approved (AUTOPILOT-SPEC §1)."""
+records the hash that was approved (AUTOPILOT-SPEC §1). The plan must
+pass strict schema validation (inscribe-plan/2) to be approvable."""
 import argparse, sys, os
 sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "src"))
 import inscribe_core as core

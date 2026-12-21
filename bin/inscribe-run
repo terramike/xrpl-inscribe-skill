@@ -1,25 +1,34 @@
 #!/usr/bin/env python3
-"""inscribe-run — the executor (AUTOPILOT-SPEC §1, §3, §5, §7).
+"""inscribe-run — the executor (AUTOPILOT-SPEC §1, §3, §5, §7;
+FIX-SPEC-V021 trust boundary).
 
 Subcommands:
-  wallet-create   generate the dedicated inscription wallet (seed shown ONCE)
-  status          lock state, wallet, policy summary
-  live            typed go-live ceremony (unlock mainnet)
-  read-only       relock to testnet instantly
-  run <hash>      execute an approved plan (resumes by scan automatically)
-  resume <hash>   same as run — resume IS the normal path
+  wallet-create [--network N]  generate a per-network inscription wallet
+                               (seed shown ONCE)
+  status                       lock state, policy signature state, wallets
+  policy-keygen [--key-id ID]  install a policy PUBLIC key in this home;
+                               the private key is shown ONCE and never
+                               stored here (Mike keeps it; see SECURITY.md)
+  policy-propose [caps...]     write a pending policy proposal — the agent
+                               may propose, only Mike's signature installs
+  policy-install --signature S verify + install the pending proposal
+  live                         propose a signed go-live (lock -> mainnet)
+  live --signature S           install a signed go-live authorization
+  read-only                    relock to testnet instantly (safe direction)
+  run <hash>                   execute an approved plan (resumes by scan)
+  resume <hash>                same as run — resume IS the normal path
 """
 import argparse, json, sys, os
 sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "src"))
 import inscribe_core as core
 
-def cmd_wallet_create(_args):
+def cmd_wallet_create(args):
     try:
-        w = core.create_wallet()
+        w = core.create_wallet(args.network)
     except core.Halt as e:
         print(f"REFUSED: {e}"); return 1
-    print(f"wallet created: {w.classic_address}")
-    print(f"stored at {core.wallet_path()} (mode 0600)")
+    print(f"wallet created for {args.network}: {w.classic_address}")
+    print(f"stored at {core.wallet_path(args.network)} (mode 0600)")
     print("\n*** BACKUP — shown ONCE, never again, never logged ***")
     print(f"seed: {w.seed}")
     print("Write it down in your own vault if you want a backup. "
@@ -27,47 +36,128 @@ def cmd_wallet_create(_args):
     return 0
 
 def cmd_status(_args):
-    policy = core.load_policy()
-    print(f"state home:   {core.home()}")
-    print(f"network lock: {policy['network_lock']}")
+    print(f"state home:   {core.home()}  (test mode: {core.test_mode()})")
+    key = None
     try:
-        print(f"wallet:       {core.wallet_address()}")
-    except core.Halt:
-        print("wallet:       (none)")
-    print(f"policy:       max_file_bytes={policy['max_file_bytes']} "
-          f"fee_cap_drops={policy['fee_cap_drops']} "
-          f"plan_total_cap={policy['plan_total_cap']}")
+        key = core.load_policy_key()
+    except core.Halt as e:
+        print(f"policy key:   REFUSED — {e}")
+    if key:
+        print(f"policy key:   {key['key_id']} (public key installed; "
+              f"private key is human-held)")
+    else:
+        print("policy key:   (none installed — unsigned/legacy policy mode; "
+              "mainnet cannot be authorized)")
+    try:
+        policy, pinfo = core.effective_policy()
+        state = "SIGNED" if pinfo.get("signed") else \
+                ("unsigned, caps clamped to defaults" if pinfo.get("clamped")
+                 else "unsigned (legacy)")
+        print(f"network lock: {policy['network_lock']}   policy: {state}")
+        print(f"policy:       max_file_bytes={policy['max_file_bytes']} "
+              f"fee_cap_drops={policy['fee_cap_drops']} "
+              f"plan_total_cap={policy['plan_total_cap']}")
+    except core.Halt as e:
+        print(f"policy:       REFUSED — {e}")
+    for net in core.NETWORKS:
+        try:
+            print(f"wallet[{net}]: {core.wallet_address(net)}")
+        except core.Halt:
+            print(f"wallet[{net}]: (none)")
     return 0
 
-def cmd_live(_args):
-    policy = core.load_policy()
-    if policy["network_lock"] == "mainnet":
+def cmd_policy_keygen(args):
+    key_id = args.key_id or ("test-key" if core.test_mode() else "mike-policy-1")
+    if core.test_mode() and not key_id.startswith("test-"):
+        key_id = "test-" + key_id
+    try:
+        rec, priv_hex = core.generate_policy_key(key_id)
+    except core.Halt as e:
+        print(f"REFUSED: {e}"); return 1
+    print(f"policy public key installed: {rec['key_id']}")
+    print(f"public key: {rec['public_key_hex']}")
+    print("\n*** POLICY PRIVATE KEY — shown ONCE, never stored on this machine ***")
+    print(f"private key (hex): {priv_hex}")
+    print("Keep it in YOUR password manager / on paper. Whoever holds it "
+          "can authorize policy changes and go-live; the agent cannot.")
+    return 0
+
+def _propose(args, lock=None):
+    try:
+        current, _info = core.effective_policy()
+    except core.Halt as e:
+        print(f"REFUSED: {e}"); return 1
+    new = json.loads(json.dumps(current))
+    if lock:
+        new["network_lock"] = lock
+    if getattr(args, "max_file_bytes", None) is not None:
+        new["max_file_bytes"] = args.max_file_bytes
+    if getattr(args, "fee_cap_xrpl", None) is not None:
+        new["fee_cap_drops"]["xrpl"] = args.fee_cap_xrpl
+    if getattr(args, "fee_cap_xahau", None) is not None:
+        new["fee_cap_drops"]["xahau"] = args.fee_cap_xahau
+    if getattr(args, "plan_total_xrp", None) is not None:
+        new["plan_total_cap"]["XRP"] = args.plan_total_xrp
+    if getattr(args, "plan_total_xah", None) is not None:
+        new["plan_total_cap"]["XAH"] = args.plan_total_xah
+    if getattr(args, "lock", None):
+        new["network_lock"] = args.lock
+    try:
+        pp, h = core.propose_policy(new)
+    except core.Halt as e:
+        print(f"REFUSED: {e}"); return 1
+    print(f"proposal written: {pp}")
+    print(f"proposal policy (canonical) hash: {h}")
+    print("This proposal has NO effect until Mike signs it. Signing:")
+    print("  python3 tools/policy_sign.py --key-file <mike-key.json> "
+          "--payload " + pp)
+    print("then install with:")
+    print("  inscribe-run policy-install --signature <sig-hex>")
+    print("\nproposal contents:")
+    print(json.dumps(new, indent=2, sort_keys=True))
+    return 0
+
+def cmd_policy_propose(args):
+    return _propose(args)
+
+def cmd_policy_install(args):
+    try:
+        new = core.install_proposal(args.signature)
+    except core.Halt as e:
+        print(f"INSTALL REFUSED: {e}"); return 1
+    print(f"policy installed (signed). network lock: {new['network_lock']}")
+    return 0
+
+def cmd_live(args):
+    if args.signature:
+        return cmd_policy_install(args)
+    try:
+        current, _info = core.effective_policy()
+    except core.Halt as e:
+        print(f"REFUSED: {e}"); return 1
+    if current["network_lock"] == "mainnet":
         print("network lock is already 'mainnet'.")
         return 0
-    print("GOING LIVE changes exactly this:")
-    print("  - mainnet networks (xrpl-mainnet, xahau-mainnet) become usable")
-    print("  - per-plan approval STILL gates every inscription")
-    print("  - policy caps STILL apply on mainnet")
-    print("  - the dedicated wallet will spend REAL funds on mainnet plans")
-    print("Nothing else changes. Type 'go live' to confirm, anything else cancels.")
-    try:
-        answer = input("> ").strip()
-    except EOFError:
-        answer = ""
-    if answer != "go live":
-        print("cancelled — lock unchanged (testnet).")
+    if core.load_policy_key() is None:
+        print("REFUSED: no policy key is installed in this home. Go-live "
+              "requires a signed authorization from Mike's human-held "
+              "policy key (H-03). Run the policy-key ceremony first "
+              "(policy-keygen), then retry.")
         return 1
-    policy["network_lock"] = "mainnet"
-    core.save_policy(policy)
-    core.audit("network_live")
-    print("network lock: mainnet. Per-plan approval still required for every run.")
-    return 0
+    print("GOING LIVE changes exactly this:")
+    print("  - mainnet networks become usable (per-plan approval STILL "
+          "gates every inscription; caps STILL apply)")
+    print("  - the dedicated mainnet wallets will spend REAL funds on "
+          "approved mainnet plans")
+    print("Nothing else changes. The change takes effect only when Mike "
+          "signs the proposal with his policy key.")
+    return _propose(args, lock="mainnet")
 
 def cmd_read_only(_args):
-    policy = core.load_policy()
-    policy["network_lock"] = "testnet"
-    core.save_policy(policy)
-    core.audit("network_read_only")
+    try:
+        core.relock()
+    except core.Halt as e:
+        print(f"REFUSED: {e}"); return 1
     print("network lock: testnet (relocked).")
     return 0
 
@@ -83,14 +173,28 @@ def cmd_run(args):
 def main():
     ap = argparse.ArgumentParser(prog="inscribe-run")
     sub = ap.add_subparsers(required=True)
-    for name, fn in (("wallet-create", cmd_wallet_create), ("status", cmd_status),
-                     ("live", cmd_live), ("read-only", cmd_read_only)):
-        p = sub.add_parser(name); p.set_defaults(fn=fn)
+    p = sub.add_parser("wallet-create"); p.set_defaults(fn=cmd_wallet_create)
+    p.add_argument("--network", default="xrpl-testnet", choices=list(core.NETWORKS))
+    p = sub.add_parser("status"); p.set_defaults(fn=cmd_status)
+    p = sub.add_parser("policy-keygen"); p.set_defaults(fn=cmd_policy_keygen)
+    p.add_argument("--key-id", default=None)
+    p = sub.add_parser("policy-propose"); p.set_defaults(fn=cmd_policy_propose)
+    p.add_argument("--max-file-bytes", type=int, default=None)
+    p.add_argument("--fee-cap-xrpl", type=int, default=None)
+    p.add_argument("--fee-cap-xahau", type=int, default=None)
+    p.add_argument("--plan-total-xrp", default=None)
+    p.add_argument("--plan-total-xah", default=None)
+    p.add_argument("--lock", choices=["testnet", "mainnet"], default=None)
+    p = sub.add_parser("policy-install"); p.set_defaults(fn=cmd_policy_install)
+    p.add_argument("--signature", required=True)
+    p = sub.add_parser("live"); p.set_defaults(fn=cmd_live)
+    p.add_argument("--signature", default=None)
+    p = sub.add_parser("read-only"); p.set_defaults(fn=cmd_read_only)
     for name in ("run", "resume"):
         p = sub.add_parser(name); p.set_defaults(fn=cmd_run)
         p.add_argument("plan_hash")
         p.add_argument("--max-batches", type=int, default=None,
-                       help="stop cleanly after N validated batches (drills)")
+                       help="stop cleanly after N reconciled batches (drills)")
     args = ap.parse_args()
     return args.fn(args)
 
