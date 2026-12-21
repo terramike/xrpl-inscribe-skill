@@ -1,1 +1,23 @@
-{"author":"terramike","description":"Companion skill: chunk a file into XRPL/Xahau transaction memos (XMDL/2) and reassemble it from ledger history with full hash verification. v0.2.1 adds the SOL-audit clearance build: fee-band plans with pre-signature budget enforcement, provenance-checked resume/fetch, signed policy under a human-held key, per-network wallets, per-tx reconciliation.","entrypoint":"bin/inscribe-plan, bin/inscribe-approve, bin/inscribe-run (core: src/inscribe_core.py); read-only CLI: src/xrpl_inscribe.py (estimate/chunk/fetch/verify)","format_spec":"SPEC.md (XMDL/2; XMDL/1 decode preserved)","license":"MIT","mainnet":"locked-by-default; signed go-live authorization under the human-held policy key; per-plan approval still required; xahau-mainnet refused at the executor level","mode":"autopilot-per-plan","name":"xrpl-inscribe","networks":["xrpl-testnet","xahau-testnet","xrpl-mainnet (locked)","xahau-mainnet (locked, executor-refused)"],"signing":"own dedicated per-network inscription wallets (0600 files); never the core skill's signer — the core policy rejects memos by design","target_core":{"min_version":"0.17.0","required":false,"skill":"xrpl-muse-skill"},"version":"0.2.1"}
+{
+  "author": "terramike",
+  "description": "Companion skill: chunk a file into XRPL/Xahau transaction memos (XMDL/2) and reassemble it from ledger history with full hash verification. v0.2.1 adds the SOL-audit clearance build: fee-band plans with pre-signature budget enforcement, provenance-checked resume/fetch, signed policy under a human-held key, per-network wallets, per-tx reconciliation.",
+  "entrypoint": "bin/inscribe-plan, bin/inscribe-approve, bin/inscribe-run (core: src/inscribe_core.py); read-only CLI: src/xrpl_inscribe.py (estimate/chunk/fetch/verify)",
+  "format_spec": "SPEC.md (XMDL/2; XMDL/1 decode preserved)",
+  "license": "MIT",
+  "mainnet": "locked-by-default; signed go-live authorization under the human-held policy key; per-plan approval still required; xahau-mainnet refused at the executor level",
+  "mode": "autopilot-per-plan",
+  "name": "xrpl-inscribe",
+  "networks": [
+    "xrpl-testnet",
+    "xahau-testnet",
+    "xrpl-mainnet (locked)",
+    "xahau-mainnet (locked, executor-refused)"
+  ],
+  "signing": "own dedicated per-network inscription wallets (0600 files); never the core skill's signer \u2014 the core policy rejects memos by design",
+  "target_core": {
+    "min_version": "0.17.0",
+    "required": false,
+    "skill": "xrpl-muse-skill"
+  },
+  "version": "0.2.2-simple"
+}

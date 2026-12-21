@@ -1,4 +1,6 @@
-# xrpl-inscribe — companion skill
+# xrpl-inscribe — Simple Edition
+
+> The simple edition: v0.2.1 + the H-01.1/H-04 correctness fixes, under a cooperative security model. See `docs/SIMPLE-EDITION.md` for exactly what that means and what was left on the parked `hardened-v0.2.2` branch. — companion skill
 
 Cut a file into memo-sized chunks, inscribe them on an XRPL-family
 ledger one transaction at a time, and reassemble the file from
