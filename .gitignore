@@ -6,3 +6,5 @@ chunks/
 data/
 *.npz
 !examples/*.md
+
+release/
