@@ -183,3 +183,12 @@ easily inscribes, we're not selling it to the NSA." Disposition:
   interview is moot on this line; the typed go-live ceremony and
   per-plan chat approvals stand). Mainnet float (5 XRP), two
   inscriptions, testnet rehearsal — unchanged.
+
+## Release-day record (2026-12-21)
+
+- Mainnet inscription wallet created: `rMRAQq9hF5SizzQnTgf1TGHtCeppcZTX6i`
+  (seed only in its 0600 wallet file; never printed).
+- Funding: Mike sent **2.22 XRP** from Xaman himself (his adjustment
+  of the 5 XRP float ruling — "that'll cover this"; latest word
+  wins). Covers activation, reserve, and both inscriptions' fees
+  (~0.0015 XRP) with ample headroom.
