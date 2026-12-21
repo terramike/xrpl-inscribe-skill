@@ -105,3 +105,8 @@ a gate.
    act: SKILL.md alone (4,844 B, 6 chunks — the headline). Second:
    the full release bundle (~112 KB, ~118 chunks — code, spec,
    docs) so the tool is genuinely rebuildable from the ledger alone.
+3. **Policy key custody — BOTH (Mike, 2026-12-21).** Password
+   manager is the primary store; a paper backup goes in his safe.
+   Same pattern as his master-key custody. Loss of both = fresh
+   install with a new key (annoying, not catastrophic — the policy
+   key is not the wallet).

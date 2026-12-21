@@ -1,0 +1,74 @@
+{
+  "format": "inscribe-plan/2",
+  "file": "drill_d.bin",
+  "file_path": "/tmp/drill_d.bin",
+  "file_sha256": "7f474a82b67fbf761d08fb925112c85933f7c8ae252a55793ad091e07eb42bf8",
+  "plaintext_sha256": "7f474a82b67fbf761d08fb925112c85933f7c8ae252a55793ad091e07eb42bf8",
+  "size_bytes": 8000,
+  "inscribed_size_bytes": 8000,
+  "encrypted": false,
+  "enc": null,
+  "description": "",
+  "network": "xrpl-testnet",
+  "wallet": "rLNoggBEDjSWZ7Br8LJnrfdjR6eArN5vZM",
+  "chunk_data_bytes": 954,
+  "total_chunks": 10,
+  "chunk_hashes": [
+    "83d19ca14a027e0f2b73e9fdada14e0474a95389e4501a845e008b832a6fa2c9",
+    "de5a9069e30c602432d594eae77b120ee14c0efc60f4ebd4f4fa20ba819230ff",
+    "beae73b0b1734a4b2538b0f67637cbe82af96c47da62813784a39dc27194c83d",
+    "fbde4373a0aa0ffbb284456347325e7ce32d3592a87081dded41b4bfc51aee82",
+    "7432acb0343dcf83d7c34286b84a8cfbd719b46844e4f6bfce527edd8e58a7a5",
+    "fd49a6a0b882234b2e9f6bb2cc558f48f167c040adc6aa121584de3f2b9f6c3e",
+    "d16994ebbb32a4f77fa61670b06c56bd36b609c8a18f80520de183cfdbe4e0a4",
+    "872513345225c312855e1b8b7ec88a0b439585b15a5aa09c2672dc9a2d961bee",
+    "dd2f25348e7dae548b061a8a2bb289f1dbbd7388a7c72b10d00fc4d6ebef481b",
+    "4466afa15e3513bdcc4d708a895bd6df8a905ab5c879960deaab55744109e67f"
+  ],
+  "manifest_sha256": "f343fa4e6aaabf890c1113d008b316accc35e24cd35c8e584f70fc66c081cb58",
+  "inscription_id": "7f474a82b67fbf761d08fb925112c85933f7c8ae252a55793ad091e07eb42bf8:f343fa4e6aaabf890c1113d008b316accc35e24cd35c8e584f70fc66c081cb58",
+  "fee_band": {
+    "model": "flat",
+    "base_drops": 12,
+    "per_byte": null,
+    "base_override": null,
+    "max_override": null,
+    "cap_drops": 100,
+    "per_chunk_base_fees": [
+      12,
+      12,
+      12,
+      12,
+      12,
+      12,
+      12,
+      12,
+      12,
+      12
+    ],
+    "per_chunk_max_fees": [
+      48,
+      48,
+      48,
+      48,
+      48,
+      48,
+      48,
+      48,
+      48,
+      48
+    ],
+    "band_max_drops": 48,
+    "worst_case_total_drops": 480
+  },
+  "worst_case_total_drops": 480,
+  "created_ledger_seq": 680004,
+  "created_at": "2026-12-21T18:12:51+00:00"
+}
+
+fee band: base 12 drops/tx, max 48 drops/tx, worst-case total 480 drops (0.000480 XRP)
+inscription id: 7f474a82b67fbf761d08fb925112c85933f7c8ae252a55793ad091e07eb42bf8:f343fa4e6aaabf890c1113d008b316accc35e24cd35c8e584f70fc66c081cb58
+
+PLAN HASH: 16b9eb398cc2c10b29ea19400589bb0caadb567116423be1c0e4450f756f4fa0
+Nothing was submitted. Approval is the human's word in chat; record it with:
+  inscribe-approve 16b9eb398cc2c10b29ea19400589bb0caadb567116423be1c0e4450f756f4fa0

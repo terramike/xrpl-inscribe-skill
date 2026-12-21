@@ -1,0 +1,18 @@
+plan add968dd2e13739c… network=xahau-testnet landed=0 remaining=22 fees_spent_actual=0 drops
+batch reconciled: 22 submitted, 22 newly landed, spent_actual=78504 (landed 22/22)
+{
+  "plan_hash": "add968dd2e13739c7bd134a07801dcfa854b39090d688b328b1d086089b3dcc1",
+  "status": "complete",
+  "chunks_total": 22,
+  "chunks_landed": 22,
+  "total_fee_drops": 78504,
+  "fees_spent_actual_drops": 78504,
+  "purity": {
+    "trustlines_total": 0,
+    "nonzero_trustlines": 0,
+    "nfts_held": 0,
+    "nft_check_error": null
+  },
+  "first_tx": "D27048BA29FECE87BBBAD16B987850886911EB338C8A7FDDC9086E7BD13DC13F",
+  "last_tx": "0A7E1AFD3F60A711F18B795ABECBE1ACA2382C2C69D8ECA5B414390F2634D6D3"
+}
