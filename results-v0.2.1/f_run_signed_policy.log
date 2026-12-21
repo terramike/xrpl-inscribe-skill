@@ -1,0 +1,18 @@
+plan 18f3a718e56581f5… network=xrpl-testnet landed=0 remaining=5 fees_spent_actual=0 drops
+batch reconciled: 5 submitted, 5 newly landed, spent_actual=60 (landed 5/5)
+{
+  "plan_hash": "18f3a718e56581f5f2cac12564e1f7d1d7637db3a53598f20263934d9f7767d8",
+  "status": "complete",
+  "chunks_total": 5,
+  "chunks_landed": 5,
+  "total_fee_drops": 60,
+  "fees_spent_actual_drops": 60,
+  "purity": {
+    "trustlines_total": 0,
+    "nonzero_trustlines": 0,
+    "nfts_held": 0,
+    "nft_check_error": null
+  },
+  "first_tx": "9ABB6C9546ED787FAD519D656067708CD3AACAB7C42CFA01EA906F36ECD156A0",
+  "last_tx": "3F6944E9AFD351BD161B07C1BAA777102BFBF172557E91490E937429E6B4D0AA"
+}

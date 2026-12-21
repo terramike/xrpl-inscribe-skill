@@ -1,0 +1,8 @@
+state home:   /home/hatch/.inscribe  (test mode: False)
+policy key:   (none installed — unsigned/legacy policy mode; mainnet cannot be authorized)
+network lock: testnet   policy: unsigned (legacy)
+policy:       max_file_bytes=26214400 fee_cap_drops={'xahau': 5000, 'xrpl': 100} plan_total_cap={'XAH': '100', 'XRP': '100'}
+wallet[xrpl-testnet]: rLNoggBEDjSWZ7Br8LJnrfdjR6eArN5vZM
+wallet[xrpl-mainnet]: (none)
+wallet[xahau-testnet]: rHzwpZi1Ur33oxfuArxxPtJPBJb4vh6X1h
+wallet[xahau-mainnet]: (none)

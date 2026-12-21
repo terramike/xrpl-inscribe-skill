@@ -1,0 +1,20 @@
+proposal written: /tmp/inscribe-policy-drill/policy.proposal.json
+proposal policy (canonical) hash: d1520a3340221584f12318d2767636b53b61ba27ee26610c67fd0ef956b75dfd
+This proposal has NO effect until Mike signs it. Signing:
+  python3 tools/policy_sign.py --key-file <mike-key.json> --payload /tmp/inscribe-policy-drill/policy.proposal.json
+then install with:
+  inscribe-run policy-install --signature <sig-hex>
+
+proposal contents:
+{
+  "fee_cap_drops": {
+    "xahau": 5000,
+    "xrpl": 100
+  },
+  "max_file_bytes": 26214400,
+  "network_lock": "testnet",
+  "plan_total_cap": {
+    "XAH": "100",
+    "XRP": "100"
+  }
+}

@@ -1,52 +1,119 @@
 # Security
 
-## The network lock (v0.2)
+## The trust boundary (v0.2.1): signed policy, human-held key
 
-The legacy v0.1 CLI (`src/xrpl_inscribe.py inscribe`) still refuses
-mainnet outright. The v0.2 autopilot programs use the ruled design
-(AUTOPILOT-SPEC §5): the network lock in `~/.inscribe/policy.json`
-starts at `testnet`, and mainnet planning/running is refused while
-locked. The only way to flip it is `inscribe-run live` — which prints
-exactly what changes and requires typing `go live` — and
-`inscribe-run read-only` relocks instantly. No flag, env var, or
-config edit is offered as a bypass by the tooling, and **going live
-unlocks the network only**: every mainnet inscription still needs its
-own per-plan approval and must fit the policy caps. Xahau-mainnet
-planning additionally refuses outright in v0.2 (its live fee-threshold
-probe from spec §6 is unimplemented — no guessing).
+The SOL audit of v0.2.0 found (H-03) that the network lock and caps
+lived in a plain file the agent itself could edit. v0.2.1 fixes the
+boundary:
+
+- **Policy key.** An Ed25519 keypair is generated once
+  (`inscribe-run policy-keygen`); the **public** key is installed in
+  `~/.inscribe/policy_key.json`, and the **private key is shown once
+  and never stored on the agent machine** — Mike keeps it in his
+  password manager / on paper and signs with the offline helper
+  (`tools/policy_sign.py`). Whoever holds that key is the only
+  party who can authorize policy changes or go-live.
+- **Signed policy.** `~/.inscribe/policy.json` is an envelope
+  `{policy, signature, key_id}`. The executor verifies the signature
+  on load and before every batch. An altered policy with an old
+  signature is **refused outright**. An *unsigned* policy can never
+  authorize mainnet, and when a policy key is installed its caps are
+  clamped to the built-in defaults (unsigned can only tighten).
+  The agent may *propose* policy changes (`policy-propose`); a
+  proposal has no effect until Mike signs it and it is installed
+  (`policy-install --signature …`).
+- **Go-live.** `inscribe-run live` emits the authorization proposal
+  (lock → mainnet); only Mike's signature installs it. Going live
+  unlocks the network only: every mainnet inscription still needs
+  its own per-plan approval and must fit the signed caps.
+  `inscribe-run read-only` relocks to testnet instantly (the safe
+  direction needs no signature — an unsigned testnet policy can
+  never authorize anything).
+- **State-directory override.** `INSCRIBE_HOME` is honored only with
+  `INSCRIBE_TEST_MODE=1` (isolated test environments), and test mode
+  **hard-refuses all mainnet networks and non-test policy keys** —
+  even under a validly signed mainnet lock.
+- Mike's production key ceremony is a human step at release time;
+  the v0.2.1 drills proved the mechanism with throwaway test keys in
+  an isolated home. **No production policy key exists yet**, so the
+  production install currently runs in legacy unsigned mode, in
+  which mainnet cannot be authorized at all.
+
+Per-plan approval remains the cooperative assertion model (audit
+§5c): `inscribe-approve` records the hash the human approved; the
+human's word in chat is the approval. The policy key is the
+technically enforced boundary; plan approval is the human one.
+
+## Fees: the band is the approval
+
+Plans state a per-tx fee **band** (base + max) and a **worst-case
+total**; approving the plan hash approves that worst case. The
+executor asserts *before every signature* that the fee is within
+its band max and that actual spent + in-flight + this fee ≤ the
+worst-case total (audit H-01). Escalation inside the band — on
+`telINSUF_FEE_P`, or by fee-bump replacement when rippled queues an
+under-priced transaction — never exceeds the band; needing more
+halts the run for a fresh plan. Fees are reconciled per transaction
+by hash, and resume accounting uses **actual** validated fees
+(including failed and duplicate transactions).
+
+## Provenance
+
+Resume and fetch accept a chunk only from a transaction that
+originates from the inscription account, is an AccountSet, is
+validated, and succeeded — and resume additionally requires the
+chunk bytes to equal the approved plan's payload for that index
+(audit H-02). A forged memo on an incoming payment from a foreign
+account is invisible to both (proven live, drill D). Fetch requires
+a trusted inscription identifier; an account scan alone never
+identifies an inscription.
 
 ## Wallet rules
 
-- **Dedicated wallets only.** An inscription wallet is single-purpose:
-  it inscribes and holds nothing of value. Testnet funds are free;
-  treat the wallet as disposable.
-- Wallet files are JSON with a seed, must be mode **0600** (the CLI
-  refuses otherwise), and are git-ignored by default.
-- **Seeds are displayed exactly once** — at `inscribe-run
-  wallet-create`, for the operator's own backup — and never again:
-  not logged (the audit log carries hashes/totals only), not
-  committed, not pasted into chat, not present in any report. Only
-  addresses and transaction hashes appear in reports.
-- One wallet per file/account keeps histories clean: a busy account
-  buries chunks under unrelated transactions and slows reassembly.
+- **Dedicated, per-network wallets.** One seed per network
+  (`wallet-xrpl-testnet.json`, `wallet-xahau-testnet.json`, …) —
+  separate testnet/mainnet seeds close the cross-network replay
+  exposure the audit flagged. An inscription wallet is
+  single-purpose: it inscribes and holds nothing of value.
+- Wallet files are JSON with a seed, must be mode **0600** (the
+  tooling refuses otherwise), and are git-ignored by default.
+- **Seeds are displayed exactly once** — at `wallet-create`, for the
+  operator's own backup — and never again: not logged (the audit log
+  carries hashes/totals only), not committed, not pasted into chat,
+  not present in any report. Only addresses and transaction hashes
+  appear in reports.
+- **Purity is enforced:** before a run, the executor scans the
+  wallet's trustlines (paginated, fail-closed on RPC error) and NFT
+  holdings. Any nonzero IOU balance or held NFT refuses a mainnet
+  run and is reported on testnet runs.
 
 ## What inscription does and does not protect
 
 - **Integrity: strong.** Every chunk carries its own SHA-256 and the
-  manifest carries the whole file's; reassembly fails loudly on any
-  corruption or missing chunk.
-- **Confidentiality: none.** Memos are public. Anything inscribed is
-  world-readable forever. Encrypt before inscribing if the content is
-  private — and understand that ciphertext on a public ledger is a
-  permanent bet on that encryption.
-- **Availability: node-dependent.** Data lives in transaction history.
-  Full-history nodes serve it; limited-history nodes return
-  `lgrNotFound` for old ledgers. This is a retrieval caveat, not data
-  loss — but plan retrieval accordingly.
+  manifest carries the whole file's; XMDL/2 additionally binds the
+  canonical manifest hash into the inscription identity. Reassembly
+  fails loudly on any corruption or missing chunk.
+- **Confidentiality: none by default.** Memos are public. Anything
+  inscribed is world-readable forever.
+- **Encryption (`--encrypt`) hides content, not existence or
+  identity.** Even with `--encrypt`, the public manifest permanently
+  reveals the **filename, the approximate file size, and the
+  plaintext SHA-256** — which identifies known or guessable files
+  without decrypting anything. Ciphertext on a public ledger is
+  also a permanent bet on that encryption. Inscribe accordingly.
+- **Availability: node-dependent.** Data lives in transaction
+  history. Full-history nodes serve it; limited-history nodes return
+  `lgrNotFound` for old ledgers. Resume refuses to trust a scan when
+  the node's `complete_ledgers` cannot cover the inscription
+  window. This is a retrieval caveat, not data loss — but plan
+  retrieval accordingly.
 - **Cost honesty:** fee figures are measured on testnet (XRPL: flat
-  10 drops/tx across 557 txs; Xahau testnet public node: 5,000-drop
-  median). Mainnet fees under load are *not* measured and are never
-  quoted from testnet numbers without that caveat attached.
+  10–12 drops/tx across 700+ txs; Xahau testnet public node: the
+  clearing fee scales with memo size, bisected live). Xahau
+  **mainnet** fee behavior is unverified — xahau-mainnet planning
+  and execution refuse outright until the live fee-threshold probe
+  exists and is separately authorized. Mainnet fees under load are
+  never quoted from testnet numbers without that caveat attached.
 
 ## Relationship to the core XRPL Muse skill
 

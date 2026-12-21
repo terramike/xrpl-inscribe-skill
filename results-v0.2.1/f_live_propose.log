@@ -1,0 +1,24 @@
+GOING LIVE changes exactly this:
+  - mainnet networks become usable (per-plan approval STILL gates every inscription; caps STILL apply)
+  - the dedicated mainnet wallets will spend REAL funds on approved mainnet plans
+Nothing else changes. The change takes effect only when Mike signs the proposal with his policy key.
+proposal written: /tmp/inscribe-policy-drill/policy.proposal.json
+proposal policy (canonical) hash: f8558d6f90df82dbcb8c7b70c31e8f2c92c6bf8094e8107c1c379cbc2295a55a
+This proposal has NO effect until Mike signs it. Signing:
+  python3 tools/policy_sign.py --key-file <mike-key.json> --payload /tmp/inscribe-policy-drill/policy.proposal.json
+then install with:
+  inscribe-run policy-install --signature <sig-hex>
+
+proposal contents:
+{
+  "fee_cap_drops": {
+    "xahau": 5000,
+    "xrpl": 100
+  },
+  "max_file_bytes": 26214400,
+  "network_lock": "mainnet",
+  "plan_total_cap": {
+    "XAH": "100",
+    "XRP": "100"
+  }
+}

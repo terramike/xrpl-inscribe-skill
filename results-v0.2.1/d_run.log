@@ -1,0 +1,18 @@
+plan 16b9eb398cc2c10b… network=xrpl-testnet landed=0 remaining=10 fees_spent_actual=0 drops
+batch reconciled: 10 submitted, 10 newly landed, spent_actual=120 (landed 10/10)
+{
+  "plan_hash": "16b9eb398cc2c10b29ea19400589bb0caadb567116423be1c0e4450f756f4fa0",
+  "status": "complete",
+  "chunks_total": 10,
+  "chunks_landed": 10,
+  "total_fee_drops": 120,
+  "fees_spent_actual_drops": 120,
+  "purity": {
+    "trustlines_total": 0,
+    "nonzero_trustlines": 0,
+    "nfts_held": 0,
+    "nft_check_error": null
+  },
+  "first_tx": "5305A340453E15136519E0F63BB1C503AB6B486FFBBD0FFDF75FC1FDF0A964BF",
+  "last_tx": "46079154F19A4CECA876EFEE061E6B7A03CE5E03A6722E3CBA5365DA1E5E0D1E"
+}

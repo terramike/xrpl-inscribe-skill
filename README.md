@@ -16,17 +16,29 @@ in 232 transactions and came back **byte-identical**, then loaded and ran.
 | Cost per MiB (XRPL) | 1,100 txs · **0.011 XRP** at base fee |
 | Submit rate | 1.59 tx/s sequential · 4.79 tx/s parallel |
 | Networks | XRPL testnet · Xahau testnet (same memo ceiling) |
-| Mainnet | Locked by default; typed `go live` ceremony unlocks the network, per-plan approval still gates every run — see SECURITY.md |
+| Mainnet | Locked by default; a **signed** go-live authorization (human-held policy key) unlocks the network, per-plan approval still gates every run — see SECURITY.md |
 
 ## Quick start
 
+The write path is plan → approve → run. There is no direct-submit
+command: the v0.1 `inscribe` command bypassed per-plan approval and
+was removed as an entry point in v0.2.1 (it now refuses, with a
+pointer here).
+
 ```bash
-pip install xrpl-py
-python3 src/xrpl_inscribe.py estimate model.npz     # what will this cost?
-python3 src/xrpl_inscribe.py chunk model.npz chunks/  # slice it locally
-python3 src/xrpl_inscribe.py inscribe model.npz --wallet wallet_testnet.json
-python3 src/xrpl_inscribe.py fetch rACCOUNT… rebuilt.npz
+pip install xrpl-py cryptography
+
+bin/inscribe-run wallet-create --network xrpl-testnet   # seed shown ONCE
+bin/inscribe-plan model.npz --network xrpl-testnet      # prints the plan + its hash
+bin/inscribe-approve <plan-hash>                        # record the human's approval
+bin/inscribe-run run <plan-hash>                        # execute inside the approved bounds
+
+python3 src/xrpl_inscribe.py fetch rACCOUNT… rebuilt.npz \
+    --inscription-id <sha256>:<manifest_sha256>         # trusted identifier required
 python3 src/xrpl_inscribe.py verify model.npz rebuilt.npz   # MATCH
+
+python3 src/xrpl_inscribe.py estimate model.npz         # what will this cost?
+python3 src/xrpl_inscribe.py chunk model.npz chunks/    # slice it locally (XMDL/2)
 ```
 
 ## The one caveat to understand before you use it
@@ -41,16 +53,22 @@ trust anchor. Details in [docs/PROCESS.md](docs/PROCESS.md).
 
 - [SKILL.md](SKILL.md) — the companion-skill contract (it deliberately
   does *not* use the XRPL Muse skill's signer — read why there)
-- [SPEC.md](SPEC.md) — the XMDL/1 chunk format
+- [SPEC.md](SPEC.md) — the XMDL/2 chunk format (XMDL/1 still decodable)
 - [docs/PROCESS.md](docs/PROCESS.md) — the full process, with measurements
 - [docs/XAHAU.md](docs/XAHAU.md) — Xahau results + the PWALoader alternative
-- [SECURITY.md](SECURITY.md) — wallet rules, testnet lock, threat notes
+- [docs/FIX-SPEC-V021.md](docs/FIX-SPEC-V021.md) — the v0.2.1 clearance
+  build (SOL audit response), with live re-proof receipts
+- [SECURITY.md](SECURITY.md) — wallet rules, signed policy, threat notes
 
 ## Status
 
-v0.2.0 — autopilot built and testnet-proven (per-plan approval,
-dedicated wallet, caps, go-live lock, resume-by-scan, optional
-encryption; receipts in `results-v0.2/`). Companion to the
+v0.2.1 — the SOL-audit clearance build: fee-band plans with
+pre-signature budget enforcement and payload-bound plan hashes,
+provenance-checked resume/fetch, signed policy + signed go-live
+under a human-held key, per-network wallets, per-transaction
+reconciliation with actual-fee accounting, XMDL/2. Testnet-proven
+(receipts in `results-v0.2.1/`); public release and mainnet still
+wait on SOL's re-audit verdict + Mike's word. Companion to the
 [XRPL Muse skill](https://github.com/terramike/xrpl-muse-skill);
 each skill works without the other. The HOL Guard maintainer profile
 for the core skill is at https://hol.org/guard/extensions/command.xrpl-muse-skill

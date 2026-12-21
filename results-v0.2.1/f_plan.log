@@ -1,0 +1,59 @@
+{
+  "format": "inscribe-plan/2",
+  "file": "drill_f.bin",
+  "file_path": "/tmp/drill_f.bin",
+  "file_sha256": "1419202c366c3806ad0c9eccdd37030ee223a448d015bc07de78404c47616e73",
+  "plaintext_sha256": "1419202c366c3806ad0c9eccdd37030ee223a448d015bc07de78404c47616e73",
+  "size_bytes": 3000,
+  "inscribed_size_bytes": 3000,
+  "encrypted": false,
+  "enc": null,
+  "description": "",
+  "network": "xrpl-testnet",
+  "wallet": "rLXnDBXungWRLLUALaKKzZ7KpM4yPx1bJP",
+  "chunk_data_bytes": 954,
+  "total_chunks": 5,
+  "chunk_hashes": [
+    "5ac27891f568835c34792312eb88c505e18c9f7a060a89472dbdad8c95321ef8",
+    "7f1593c75ca3061af0bcb20ba24558a0815395e0bf67122774630044a02ae8ac",
+    "16ed23c520153adb6207d76c4603efaa0a9efbff7b7023fd7b9afae3e34fc7f4",
+    "34ce5064937288659447992018e89d64c72425d6b9317a231b6475bc6f9c17cb",
+    "c607f57a7d1a03a7d740ef0a2f954c5c11fb60c3b954dff26b9c498e0c4c7c19"
+  ],
+  "manifest_sha256": "c7f72e17b670353086e5956dba80b0b44e59a38d0edefb89f9b0f73c711d2856",
+  "inscription_id": "1419202c366c3806ad0c9eccdd37030ee223a448d015bc07de78404c47616e73:c7f72e17b670353086e5956dba80b0b44e59a38d0edefb89f9b0f73c711d2856",
+  "fee_band": {
+    "model": "flat",
+    "base_drops": 12,
+    "per_byte": null,
+    "base_override": null,
+    "max_override": null,
+    "cap_drops": 100,
+    "per_chunk_base_fees": [
+      12,
+      12,
+      12,
+      12,
+      12
+    ],
+    "per_chunk_max_fees": [
+      48,
+      48,
+      48,
+      48,
+      48
+    ],
+    "band_max_drops": 48,
+    "worst_case_total_drops": 240
+  },
+  "worst_case_total_drops": 240,
+  "created_ledger_seq": 680030,
+  "created_at": "2026-12-21T18:14:17+00:00"
+}
+
+fee band: base 12 drops/tx, max 48 drops/tx, worst-case total 240 drops (0.000240 XRP)
+inscription id: 1419202c366c3806ad0c9eccdd37030ee223a448d015bc07de78404c47616e73:c7f72e17b670353086e5956dba80b0b44e59a38d0edefb89f9b0f73c711d2856
+
+PLAN HASH: 18f3a718e56581f5f2cac12564e1f7d1d7637db3a53598f20263934d9f7767d8
+Nothing was submitted. Approval is the human's word in chat; record it with:
+  inscribe-approve 18f3a718e56581f5f2cac12564e1f7d1d7637db3a53598f20263934d9f7767d8

@@ -15,6 +15,20 @@ outright (the probe submits mainnet transactions, which were out of
 scope for this build); XRPL-mainnet plans are gated only by the lock
 + caps, as specced.
 
+**v0.2.1 SUPERSESSION NOTE (2026-12-21):** the SOL audit of v0.2.0
+(verdict HOLD, `docs/audits/SOL-AUDIT-V020-2026-12-21.md`) and Mike's
+two fix-round rulings supersede parts of this spec. The governing
+build spec is now `docs/FIX-SPEC-V021.md`. Where they differ, v0.2.1
+wins: the §2 plan is now inscribe-plan/2 with a **fee band** (not a
+single fee/total) and payload-hash binding; §4 policy is a **signed**
+envelope under a human-held policy key (not a plain file the agent
+reads); §5's typed `go live` is replaced by the signed-authorization
+flow; §3 has one wallet **per network**; §7 execution adds per-tx
+reconciliation by hash, actual-fee accounting, executor locking, and
+fee-bump replacement for queued transactions; §8 encryption adds
+manifest AAD and KDF validation. v0.2.1 is built and testnet-proven;
+receipts in `results-v0.2.1/SUMMARY.json`.
+
 ## 1. Shape
 
 Three programs, mirroring the core skill's separation:

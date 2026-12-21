@@ -4,58 +4,91 @@ Cut a file into memo-sized chunks, inscribe them on an XRPL-family
 ledger one transaction at a time, and reassemble the file from
 transaction history alone — verified by hashes at every step.
 
-**Version:** 0.2.0 · **Status:** autopilot built + testnet-proven, mainnet locked by default (go-live ceremony)
+**Version:** 0.2.1 · **Status:** autopilot built + testnet-proven under the SOL-audit clearance build (FIX-SPEC-V021); mainnet locked by default (signed go-live)
 **Companion to:** XRPL Muse skill (core stays frozen — see below)
 
 ## What it does
 
 - `estimate` — tx count, total fees, and submit time for a file, from
   measured constants. No network writes.
-- `chunk` — slice a file into XMDL/1 chunk payloads + manifest, locally.
-- `inscribe` — submit the chunks from a dedicated testnet wallet.
-- `fetch` — scan an account's history and rebuild the file, verifying
-  the per-chunk and whole-file SHA-256s.
+- `chunk` — slice a file into XMDL/2 chunk payloads + manifest, locally.
+- `fetch` — scan an account's history and rebuild the file. Requires a
+  **trusted inscription identifier** (`--model-id` or
+  `--inscription-id <sha256>:<manifest_sha256>`); chunks count only
+  from the origin account's own validated, successful AccountSet
+  transactions (foreign-account memos are ignored). Read-only; works
+  on mainnet networks too.
 - `verify` — compare two files by hash (e.g. original vs reassembled).
+- `inscribe` — **removed as an entry point in v0.2.1.** The v0.1
+  direct-submit command bypassed per-plan approval and policy checks
+  (SOL audit §3); it now refuses and points at plan → approve → run.
 
 ```bash
 python3 src/xrpl_inscribe.py estimate model.npz
-python3 src/xrpl_inscribe.py inscribe model.npz --wallet wallet_testnet.json
-python3 src/xrpl_inscribe.py fetch rACCOUNT… rebuilt.npz --network xrpl-testnet
+python3 src/xrpl_inscribe.py chunk model.npz chunks/
+python3 src/xrpl_inscribe.py fetch rACCOUNT… rebuilt.npz \
+    --network xrpl-testnet --inscription-id <sha256>:<manifest_sha256>
 python3 src/xrpl_inscribe.py verify model.npz rebuilt.npz
 ```
 
-Networks: `xrpl-testnet` (default), `xahau-testnet`. Mainnet names are
-refused in v0.1 — see SECURITY.md.
-
-## Autopilot (v0.2, AUTOPILOT-SPEC.md)
+## Autopilot (v0.2 + v0.2.1 clearance build)
 
 Three programs over a shared core (`src/inscribe_core.py`):
 
-- `inscribe-plan <file> [--network N] [--encrypt]` — builds the plan
-  (file hash, chunk count, fee schedule, totals), prints it in full
-  with its canonical SHA-256 **plan hash**. Never sees the seed.
+- `inscribe-plan <file> [--network N] [--encrypt]` — builds an
+  **inscribe-plan/2**: file hash, the exact ordered chunk payloads
+  (their hashes are in the plan), a **fee band** (per-tx base + max,
+  worst-case total), totals — printed in full with its canonical
+  SHA-256 **plan hash**. Never sees the seed.
 - `inscribe-approve <plan-hash>` — records the human's approval of
   that exact hash (the approval itself is the human's word in chat).
-- `inscribe-run wallet-create | status | live | read-only | run |
-  resume` — the executor: dedicated wallet (`~/.inscribe/wallet.json`,
-  0600, seed shown once at creation), policy caps enforced at plan
-  *and* run time (25 MB file, 100 drops XRPL / 5,000 Xahau per tx,
-  100 per plan total), network lock (typed `go live` ceremony,
-  instant `read-only` relock), fee strategy (XRPL flat 12; Xahau
-  size-aware `ceil(30 + 3.6 × memo bytes)` capped 5,000; never the
-  fee RPC's median), resume-by-scan (the ledger is the progress log),
-  optional `--encrypt` (scrypt + AES-256-GCM, off by default),
-  append-only audit log of hashes and totals.
+  The plan must pass strict schema validation to be approvable.
+- `inscribe-run wallet-create | status | policy-keygen |
+  policy-propose | policy-install | live | read-only | run |
+  resume` — the executor:
+  - **per-network wallets** (`~/.inscribe/wallet-<network>.json`,
+    0600, seed shown once at creation; separate seeds per network);
+  - **signed policy**: caps and the network lock live in a policy
+    that takes effect only with a valid Ed25519 signature from
+    Mike's human-held policy key (`tools/policy_sign.py` is his
+    offline signing helper). A tampered policy is refused; an
+    unsigned policy can never authorize mainnet and, under an
+    installed key, can only tighten caps. `live` emits a go-live
+    proposal; only Mike's signature installs it. `read-only`
+    relocks instantly;
+  - **budget enforced before every signature**: a tx is signed only
+    if its fee is within its band max and spent + in-flight + fee ≤
+    the approved worst-case total. Under-priced txs escalate within
+    the band — by immediate resubmission on `telINSUF_FEE_P`, or by
+    fee-bump replacement when rippled queues them instead;
+  - **per-transaction reconciliation by hash** with actual-fee
+    accounting (failed and duplicate txs count); unresolved
+    submissions block new signing; an executor lock serializes runs;
+    policy signature, lock, balance and **live reserves** are
+    re-checked before every batch;
+  - **resume-by-scan** against provenance-valid, byte-exact chunks
+    only (the ledger is the progress log), with a history-coverage
+    check against the node's `complete_ledgers`;
+  - **wallet purity**: paginated trustline scan + NFT check,
+    fail-closed — anything held refuses mainnet runs;
+  - optional `--encrypt` (scrypt + AES-256-GCM with manifest AAD,
+    off by default) — see SECURITY.md for what encryption does
+    *not* hide;
+  - xahau-mainnet is refused at the executor level (its live
+    fee-threshold probe needs its own authorization);
+  - append-only audit log of hashes and totals.
 
 ```bash
+bin/inscribe-run wallet-create --network xrpl-testnet
 bin/inscribe-plan model.npz --network xrpl-testnet
 bin/inscribe-approve <plan-hash>
 bin/inscribe-run run <plan-hash>     # resume is the same command
-python3 src/xrpl_inscribe.py fetch rACCOUNT… rebuilt.npz --network xrpl-testnet
 ```
 
-Live receipts for the full proof battery (both networks, resume
-drill, fee-halt drill, encrypted cycle): `results-v0.2/SUMMARY.json`.
+Live receipts: `results-v0.2/` (v0.2.0 battery) and
+`results-v0.2.1/SUMMARY.json` (clearance re-proof: both networks
+under XMDL/2, band escalation + below-band halt, poisoning drill,
+signed-policy drill, interrupt/resume with actual-fee accounting).
 
 ## Why this is a companion, not a core feature
 
@@ -69,9 +102,9 @@ rule that new features default to separate companions that share the
 core's surface, not its signer.
 
 The honest consequence, stated plainly: **this companion signs with its
-own wallet file.** That is only acceptable because the wallet is
-dedicated, testnet-funded in v0.1, and holds nothing else. Never point
-it at a wallet that matters.
+own wallet files.** That is only acceptable because the wallets are
+dedicated, per-network, and hold nothing else. Never point it at a
+wallet that matters.
 
 ## Measured foundations (2026-12-21 spike)
 
@@ -79,10 +112,13 @@ it at a wallet that matters.
   binary-searched on XRPL testnet, confirmed identical on Xahau testnet.
 - 954 data bytes per chunk after the 61-byte header.
 - 1,100 txs / MiB; 0.011 XRP per MiB at the 10-drop base fee (XRPL);
-  On Xahau testnet the clearing fee scales with memo size
+  on Xahau testnet the clearing fee scales with memo size
   (3,511 drops at 1,015 B, bisected live) — ~3.9 XAH / MiB there.
 - Round-trip proven: 219,522-byte model, 232 txs, rebuilt byte-identical
   from history alone, and the rebuilt model runs.
+- Fee-queue behavior (v0.2.1 drill): an under-priced tx may be
+  *queued* by rippled rather than rejected — the executor replaces
+  it at the same sequence with a higher in-band fee.
 
 Full process and receipts: `docs/PROCESS.md`, format: `SPEC.md`,
 Xahau notes: `docs/XAHAU.md`.
@@ -98,7 +134,8 @@ same day, per the standing gate.
 
 1. Trained-model demo (TinyStories-class, fp16) on testnet.
 2. PWALoader transport evaluation on Xahau (state-based alternative).
-3. Xahau-mainnet live fee-threshold probe (spec §6) — until then,
-   xahau-mainnet planning refuses outright.
-4. Parallel submitter in the legacy v0.1 CLI (the autopilot executor
-   already submits in parallel batches).
+3. Xahau-mainnet live fee-threshold probe — until it exists and is
+   separately authorized, xahau-mainnet planning *and* execution
+   refuse outright.
+4. SOL re-audit of the v0.2.1 pinned commit; public release waits on
+   that verdict + Mike's word.

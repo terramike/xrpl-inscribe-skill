@@ -1,0 +1,8 @@
+state home:   /tmp/inscribe-policy-drill  (test mode: True)
+policy key:   test-drill (public key installed; private key is human-held)
+network lock: testnet   policy: unsigned, caps clamped to defaults
+policy:       max_file_bytes=26214400 fee_cap_drops={'xrpl': 100, 'xahau': 5000} plan_total_cap={'XRP': '100', 'XAH': '100'}
+wallet[xrpl-testnet]: rLXnDBXungWRLLUALaKKzZ7KpM4yPx1bJP
+wallet[xrpl-mainnet]: (none)
+wallet[xahau-testnet]: (none)
+wallet[xahau-mainnet]: (none)

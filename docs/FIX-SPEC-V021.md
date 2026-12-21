@@ -3,8 +3,26 @@
 Written 2026-12-21 from the SOL audit of v0.2.0
 (`docs/audits/SOL-AUDIT-V020-2026-12-21.md`, verdict HOLD) plus
 Mike's two fix-round rulings (`docs/INTERVIEW.md`). Every audit
-clearance condition maps to a section here. Status: **spec — build
-authorized by Mike 2026-12-21 ("green light all fixes").**
+clearance condition maps to a section here. Status: **IMPLEMENTED
+and TESTNET-PROVEN 2026-12-21** (build authorized by Mike
+2026-12-21, "green light all fixes"). 53/53 unit tests (incl. the
+adversarial suite, one or more per finding). Live re-proof, all five
+drills from §Live re-proof: XRPL + Xahau XMDL/2 cycles → MATCH;
+band escalation within band + below-band pre-signature halt with
+zero submissions; foreign-account poisoning ignored by resume and
+fetch; signed-policy drill (tamper refused, signed run, signed
+go-live, test-mode mainnet refusal, instant relock); interrupt/
+resume with actual-fee accounting. Receipts:
+`results-v0.2.1/SUMMARY.json`. Two implementation refinements the
+drills forced, both within this spec's intent: (1) fee escalation
+also covers rippled's QUEUE path — an under-priced tx may be
+terQUEUED and stuck rather than telINSUF_FEE_P-rejected, so pending
+txs are escalated by fee-bump replacement at the same sequence;
+(2) XMDL/1 and XMDL/2 inscriptions of the same content share
+model_id + data chunks, so chunk collection keeps all distinct
+manifests and matches chunk 0 byte-exactly per plan/identifier.
+Re-audit submission is a separate step; the public release still
+waits on SOL's verdict + Mike's word.
 
 ## Rulings that shape this spec
 
