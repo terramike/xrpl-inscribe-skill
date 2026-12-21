@@ -77,3 +77,14 @@ design forks:
    transaction up to the band max, never past it, and enforces the
    cumulative budget BEFORE every signature (H-01). Any requirement
    above the band max halts the run and needs a fresh plan.
+2. **Trust boundary — HUMAN-HELD POLICY KEY (Mike, 2026-12-21).**
+   Policy state and network authorization (go-live) must carry a
+   valid signature from a policy key whose private half is generated
+   once, shown to Mike once, and kept by him (password manager /
+   paper) — never stored on the agent's machine. The executor
+   verifies the signature before honoring any policy or lock state;
+   unsigned or altered policy = refuse everything. The agent may
+   propose policy changes; only Mike's signature makes one effective.
+   (Mike's production key is generated in a human ceremony at
+   release time — the v0.2.1 build proves the mechanism with
+   throwaway test keys in an isolated home.)
