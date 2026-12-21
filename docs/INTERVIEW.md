@@ -52,4 +52,15 @@ itself — autopilot; the agent handles inscription end to end.
    original approved plan (same file/hash, same caps). If completing
    the run would exceed the approved plan's bounds, it halts and
    needs a fresh plan — resume never widens an approval.
-6. Encrypt-before-inscribe option (memos are public forever).
+6. **Encryption — OPTIONAL `--encrypt`, OFF by default (Mike,
+   2026-12-21).** Open models are public by intent, so the default
+   path is plaintext. `--encrypt` encrypts the whole file before
+   chunking (passphrase → scrypt KDF → AES-256-GCM; salt/nonce in the
+   manifest, key never on-ledger); the manifest marks
+   `encrypted: true`. Fetching an encrypted inscription requires the
+   passphrase and verifies the plaintext hash after decryption.
+
+## Status: INTERVIEW CLOSED 2026-12-21 — all six gaps ruled.
+
+The build spec written from these rulings is
+`docs/AUTOPILOT-SPEC.md`. Building it is a separate step.
