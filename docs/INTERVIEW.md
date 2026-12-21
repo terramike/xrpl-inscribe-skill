@@ -45,5 +45,11 @@ itself — autopilot; the agent handles inscription end to end.
    Xahau mainnet memo-fee behavior is unverified, so the plan builder
    must price from the size-aware fee model and the executor halts if
    the network's actual required fee would exceed the approved plan.
-5. Failure / resume behavior for partial inscriptions.
+5. **Failure / resume — RESUME BY SCAN (Mike, 2026-12-21).** The
+   ledger is the progress log: on any restart, the agent scans the
+   wallet's history for chunks of the plan's model_id that already
+   validated, and submits only the missing ones, still under the
+   original approved plan (same file/hash, same caps). If completing
+   the run would exceed the approved plan's bounds, it halts and
+   needs a fresh plan — resume never widens an approval.
 6. Encrypt-before-inscribe option (memos are public forever).
