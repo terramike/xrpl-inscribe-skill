@@ -1,0 +1,28 @@
+# Autopilot design interview — rulings log
+
+The release shape is being interviewed into existence with Mike, one
+ruling at a time (started 2026-12-21). Nothing in this file is built
+until the interview closes and a spec is written from it.
+
+**Release direction (Mike, 2026-12-21):** the skill signs transactions
+itself — autopilot; the agent handles inscription end to end.
+
+## Ruled
+
+1. **Approval model — PER-PLAN (Mike, 2026-12-21).** The agent builds
+   an inscription plan (file, file hash, chunk count, per-tx fee,
+   total fee, network, wallet) and shows it; Mike approves the plan's
+   hash once; the agent then signs and submits every chunk inside
+   those exact bounds. Any deviation from the approved plan (different
+   file/hash, more chunks, higher fee, different network or wallet)
+   halts execution and needs a fresh plan approval. Per-tx approval is
+   impossible at inscription scale (thousands of txs) and standing
+   no-approval autopilot was not chosen.
+
+## Open gaps (in interview order)
+
+2. Wallet custody — where the dedicated inscription wallet's seed lives.
+3. Caps — max file size, max total fee per plan, per-tx fee cap.
+4. Release scope — testnet-first vs a mainnet unlock ceremony.
+5. Failure / resume behavior for partial inscriptions.
+6. Encrypt-before-inscribe option (memos are public forever).
