@@ -1,0 +1,17 @@
+{
+  "edition": "0.2.2-simple",
+  "date": "2026-12-21",
+  "lineage": "v0.2.1 (43f680e) + cherry-picked 786c4e7 (H-01.1) + cc35d1c (H-04) + audit/ruling filings + docs pass",
+  "unit_tests": "62 run, 62 passed (verified by Alfred on the simple tree)",
+  "live_sanity_cycle": {
+    "network": "xrpl-testnet",
+    "file": "5,000 B random",
+    "plan_hash": "61f59de56292145fb8f2d088a8149b2e2abf9d0f40f31238c044b36d657f7b40",
+    "inscription_id": "a758c1bb573222a880f1a61f96993cb50d17e7b6d4b6b01419a0280755209342:fe43c666a7dd5d5cba77a47988e1eadb6454f81237cf3e93cd8af51f618ce731",
+    "first_tx": "DF9076E1495CF3198403234BFEC4E6E9E2B85F414A2209FFCB22C47D0B153CA6",
+    "last_tx": "B1E944B6FACF53072D99EDF798D283DBACFAECFEF24C376B77650C30B97C5D83",
+    "fetch_verify": "MATCH — byte-identical (cmp clean), run end-to-end by Alfred on the simple tree"
+  },
+  "hardened_edition": "parked intact on branch hardened-v0.2.2 @ 59e1c81 (79/79 tests, drills i-iv, receipts in results-v0.2.2/ on that branch)",
+  "mainnet": "locked; no mainnet transactions"
+}
