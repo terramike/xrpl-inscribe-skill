@@ -1,0 +1,33 @@
+{
+  "release": "xrpl-inscribe 0.2.2-simple (Simple Edition)",
+  "date": "2026-12-21",
+  "network": "xrpl-mainnet",
+  "account": "rMRAQq9hF5SizzQnTgf1TGHtCeppcZTX6i",
+  "funding": "2.22 XRP sent by Mike from Xaman (balance at start 2.220011 XRP)",
+  "policy": "go-live installed as a SIGNED policy (key mike-policy-1); private key human-held only; agent-side copies deleted and verified gone after install",
+  "batch_size": 8,
+  "inscriptions": [
+    {
+      "file": "SKILL.md",
+      "plan_hash": "2f9d460a0e2354cc9efce2797973ea4fa720de8a0b25b47a33046aa32a2563eb",
+      "inscription_id": "1e71be14067da6e8639ca39bc1db3f897266f3bedf61c979ebbc4c5cd8757098:44f7db105579e053cd017b13bd8909bffd4434388f8b3e4600018a1e6b1e7983",
+      "chunks": 9,
+      "first_tx": "D2F5E1E3E32CAF8FB5E3667C129FE41BB1F5C16CCB5BF18141F9F32F4FF05F4D",
+      "last_tx": "9856090999C4433AFBC8DF21D1BBDE7CFC6217121A5CBE13882907B6516F41EB",
+      "fetch_verify": "byte-identical from mainnet"
+    },
+    {
+      "file": "release/xrpl-inscribe-0.2.2-simple.tar.gz",
+      "plan_hash": "99989572d3f4c9dc8591dc3f26460b18abb68c72b62f4d9f71e74d82a4d4136d",
+      "inscription_id": "940040bb88df18190bbc79f6f40fbb686234b440debd7335e4c786f3bab84cf9:61aca5496879528f3b5b89d0dc805228dbaf595503421d6411f89a2737646b51",
+      "chunks": 115,
+      "first_tx": "AB248846B27BE614F487C5DD656B9EB2D682FF5730663EC64DB08219A5A89A7E",
+      "last_tx": "8BEE0769A2499C4FE8FBFBB7E6AD1513771EDF03E42169FB812F86FAB5E7A441",
+      "fetch_verify": "byte-identical from mainnet"
+    }
+  ],
+  "fees_actual_drops": 1488,
+  "fees_note": "124 chunks x 12 drops — no escalation used",
+  "balance_after": "2.218523 XRP",
+  "rehearsal": "both exact plans rehearsed on testnet (bundle re-rehearsed after the batch-size-8 change); all fetches byte-identical"
+}

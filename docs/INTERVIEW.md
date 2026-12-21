@@ -192,3 +192,21 @@ easily inscribes, we're not selling it to the NSA." Disposition:
   of the 5 XRP float ruling — "that'll cover this"; latest word
   wins). Covers activation, reserve, and both inscriptions' fees
   (~0.0015 XRP) with ample headroom.
+
+## Release day — COMPLETE (2026-12-21)
+
+- Go-live installed as a signed policy (key `mike-policy-1`, Mike's
+  backup confirmed first). One fumble, owned on the record: the
+  first install attempt failed on a mis-extracted signature and the
+  agent-side key copy was deleted before the failure was seen; Mike
+  re-supplied the file from his backup, the corrected sequence
+  (install → verify → delete) completed, all agent-side copies
+  verified gone.
+- Batch size 8 for mainnet, per Mike; bundle rebuilt (after catching
+  and fixing a recursive self-archive), re-rehearsed on testnet,
+  byte-identical.
+- **Both mainnet inscriptions landed and verified byte-identical
+  from mainnet** — see `results-release/SUMMARY.json`. Actual fees
+  1,488 drops total (124 chunks × 12, no escalation). Wallet balance
+  after: 2.218523 XRP.
+- Remaining: repo public flip + release tag — Mike's word.
