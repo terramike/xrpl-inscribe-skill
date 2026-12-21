@@ -126,3 +126,17 @@ testnet rehearsal of the exact two plans → per-plan approvals →
 SKILL.md inscription → bundle inscription → fetch + verify both
 from mainnet → repo flips public + v0.2.1 tagged. Announcement copy
 is a separate, later decision.
+
+## v0.2.2 fix-round rulings (SOL re-audit HOLD, 2026-12-21)
+
+Mike green-lit all v0.2.2 fixes and ruled his parts:
+
+1. **Trust anchor — FULL (Mike, 2026-12-21).** The production
+   policy keypair is generated on Mike's own device, never on the
+   executor machine (the on-machine keygen command is removed).
+   The installed public key's fingerprint (short human-readable
+   hash form) goes on paper in his safe; the executor displays the
+   fingerprint of the key it is trusting at every ceremony (policy
+   install, go-live, mainnet plan approval), and Mike eyeball-checks
+   it against the paper before signing. The documented-limitation
+   path was offered and declined.
