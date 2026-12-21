@@ -62,3 +62,15 @@ Demo (testnet): the xrpl-inscribe testnet account
 posts — `2026-12-21-hello-ledger.md` and
 `2026-12-21-how-this-blog-works.md` — readable in the reference
 reader, alongside the account's non-post archive inscriptions.
+
+## Reader transport (learned 2026-12-21)
+
+Browser readers should fetch over **WebSocket first**
+(`wss://s.altnet.rippletest.net:51233`, `wss://xrplcluster.com`,
+…) with several fallback nodes per network: HTTPS POST from a
+browser can die on CORS/egress quirks ("Failed to fetch") where
+WebSocket connects cleanly. Challenger (challenger.sh MCP) was
+evaluated as a search source the same day: it is CORS-open and
+keyless, but mainnet-only, and its `xrpl_account_history` tool
+refused full-history scans in testing — a planned extra mainnet
+source, not the reader's engine.
