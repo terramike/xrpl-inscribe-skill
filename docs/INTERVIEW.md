@@ -158,3 +158,28 @@ Mike green-lit all v0.2.2 fixes and ruled his parts:
    offered and declined.
 
 ## v0.2.2 interview status: CLOSED 2026-12-21 — all three parts ruled.
+
+## Release-model ruling — SIMPLE EDITION is the release (Mike, 2026-12-21)
+
+Mike's call, verbatim sense: SOL's rounds keep making the tool
+harder than the original idea — "we want a tool that simply and
+easily inscribes, we're not selling it to the NSA." Disposition:
+
+- **v0.2.2 (hardened) finishes building and is PARKED** as a future
+  hardened edition (branch), not the release line.
+- **The release is the SIMPLE EDITION:** v0.2.1 + the two
+  correctness fixes cherry-picked from the hardened work —
+  H-01.1 (cumulative spend ledger; the tool must never overspend
+  an approved plan) and H-04 (journal-before-submit; plain
+  reliability) — plus an honest docs pass: cooperative model,
+  guardrails-not-vaults, dedicated wallet + small float is the
+  real blast-radius control, encryption stays an optional flag
+  and leaves the headline.
+- SOL's HOLDs stand on the record for the hardened claims; the
+  simple edition publishes under its own stated model. SOL
+  advises; Mike decides.
+- Release-interview consequences: no production policy-key
+  ceremony for the simple edition (Ruling 3 of the release
+  interview is moot on this line; the typed go-live ceremony and
+  per-plan chat approvals stand). Mainnet float (5 XRP), two
+  inscriptions, testnet rehearsal — unchanged.
