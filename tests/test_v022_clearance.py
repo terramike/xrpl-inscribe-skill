@@ -397,5 +397,67 @@ class TestFailClosedRPC(ExecutorBase):
         out = core.reconcile_tx(self.fake, "AB" * 32)
         self.assertEqual(out["state"], "pending")
 
+class TestXMDL2Consistency(ExecutorBase):
+    """SOL scenario 7: header-total agreement + manifest binding."""
+
+    def test_conflicting_total_chunk_rejected(self):
+        data = os.urandom(3000)
+        payloads, manifest = xi.build_chunks_v2(data, "x.bin")
+        mid = bytes.fromhex(manifest["sha256"])[:16]
+        entries = [history_entry(p, self.addr) for p in payloads]
+        evil = xi.pack_chunk(2, len(payloads) + 5, mid,
+                             b"conflicting-total-bytes", version=2)
+        entries.append(history_entry(evil, self.addr))
+        by_model = xi.collect_chunks(entries, self.addr)
+        slot = by_model[mid.hex()]
+        self.assertEqual(len(slot["total_conflicts"]), 1)
+        self.assertEqual(slot["total_conflicts"][0]["declared"],
+                         len(payloads) + 5)
+        # the genuine chunk 2 is intact and the file still verifies
+        blob = xi.join_chunks(slot["chunks"], slot["manifest"])
+        self.assertEqual(blob, data)
+
+    def test_manifest_model_id_mismatch_rejected(self):
+        # a manifest whose content hash does NOT derive the header
+        # model_id it arrived under is rejected at collection, so
+        # fetch finds no manifest for that model_id at all
+        data_a = os.urandom(100)
+        _pa, man_a = xi.build_chunks_v2(data_a, "a.bin")
+        data_b = os.urandom(100)
+        payloads_b, man_b = xi.build_chunks_v2(data_b, "b.bin")
+        mid_b = bytes.fromhex(man_b["sha256"])[:16]
+        evil0 = xi.pack_chunk(0, len(payloads_b), mid_b,
+                              xi.canonical_json(man_a), version=2)
+        entries = [history_entry(evil0, self.addr)]
+        entries += [history_entry(p, self.addr) for p in payloads_b[1:]]
+        by_model = xi.collect_chunks(entries, self.addr)
+        slot = by_model[mid_b.hex()]
+        self.assertEqual(slot["manifests"], [])
+        self.assertEqual(len(slot["manifest_rejects"]), 1)
+        out = os.path.join(_TMP, "should-not-exist.bin")
+        with self.assertRaises(core.Halt):
+            core.fetch_inscription("xrpl-testnet", self.addr,
+                                   mid_b.hex(), out)
+        self.assertFalse(os.path.exists(out))
+
+    def test_encrypted_at_cap_fetch_bound(self):
+        # size_bytes measures ciphertext (plaintext + 16-byte GCM
+        # tag): an exactly-at-cap encrypted inscription must pass a
+        # max+16 bound and be refused by a plain max bound
+        _p, man = xi.build_chunks_v2(
+            b"abc", "a.bin",
+            extra={"encrypted": True, "kdf": {"name": "scrypt"},
+                   "salt": "00" * 16, "nonce": "00" * 12,
+                   "plaintext_sha256": "0" * 64})
+        man["size_bytes"] = 26214400 + 16
+        man["data_chunks"] = -(-man["size_bytes"] // xi.CHUNK_DATA)
+        man["manifest_sha256"] = xi.manifest_sha256(man)
+        with self.assertRaises(ValueError) as cm:
+            xi.join_chunks({}, man, max_blob_bytes=26214400)
+        self.assertIn("exceeds", str(cm.exception))
+        with self.assertRaises(ValueError) as cm:
+            xi.join_chunks({}, man, max_blob_bytes=26214400 + 16)
+        self.assertIn("missing chunks", str(cm.exception))
+
 if __name__ == "__main__":
     unittest.main()

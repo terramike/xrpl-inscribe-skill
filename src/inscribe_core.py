@@ -1730,13 +1730,19 @@ def fetch_inscription(network, account, identifier, outfile,
     if manifest is None:
         raise Halt("no manifest in that account's history matches the "
                    "trusted identifier")
-    validate_manifest(manifest, max_file_bytes=max_file_bytes)
+    # encrypted inscriptions carry 16 extra bytes of AES-GCM tag in
+    # size_bytes (it measures the ciphertext) — the fetch bound is
+    # the policy max + 16 for them, or an exactly-at-cap encrypted
+    # inscription could never be fetched (v0.2.2)
+    fetch_bound = max_file_bytes + (16 if manifest.get("encrypted") else 0)
+    validate_manifest(manifest, max_file_bytes=fetch_bound)
     if ident["sha256"] and manifest["sha256"] != ident["sha256"]:
         raise Halt("manifest content hash does not match the trusted identifier")
     if ident["manifest_sha256"] \
             and manifest.get("manifest_sha256") != ident["manifest_sha256"]:
         raise Halt("manifest_sha256 does not match the trusted inscription id")
-    blob = join_chunks(slot["chunks"], manifest)
+    blob = join_chunks(slot["chunks"], manifest,
+                       max_blob_bytes=fetch_bound)
     out = blob
     if manifest.get("encrypted"):
         if passphrase is None:

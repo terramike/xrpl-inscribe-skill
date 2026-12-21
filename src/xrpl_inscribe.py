@@ -183,8 +183,19 @@ def build_chunks_v2(blob, filename, description="", extra=None):
                  for i, ch in enumerate(data)]
     return payloads, manifest
 
-def join_chunks(chunks_by_index, manifest):
-    validate_manifest(manifest)
+def join_chunks(chunks_by_index, manifest, max_blob_bytes=None):
+    """Reassemble + verify. `max_blob_bytes` is the caller's fetch
+    bound, checked against the manifest BEFORE any allocation; for
+    encrypted inscriptions the caller passes policy max + 16 (the
+    AES-GCM tag), because size_bytes measures the ciphertext."""
+    validate_manifest(manifest,
+                      max_file_bytes=max_blob_bytes
+                      if max_blob_bytes is not None else 26214400)
+    if max_blob_bytes is not None \
+            and manifest["size_bytes"] > max_blob_bytes:
+        raise ValueError(f"manifest size_bytes {manifest['size_bytes']} "
+                         f"exceeds the fetch bound {max_blob_bytes} — "
+                         f"refused pre-allocation")
     n = manifest["data_chunks"]
     missing = [i for i in range(1, n + 1) if i not in chunks_by_index]
     if missing:
@@ -230,7 +241,16 @@ def collect_chunks(entries, origin_account, max_total=ABS_MAX_CHUNKS):
     chunk, differing only in chunk 0. All distinct manifests are kept
     (ledger order); callers select by trusted identifier / exact
     payload match. "manifest" holds the first for convenience.
-    Entries must be passed in ledger order (oldest first)."""
+    Entries must be passed in ledger order (oldest first).
+
+    XMDL/2 consistency (v0.2.2, SPEC §Consistency): every accepted
+    chunk's declared header total must agree with the total first
+    declared for the model_id — a chunk declaring a conflicting
+    total is rejected and logged in "total_conflicts", never mixed
+    in. A manifest is accepted only if its content hash derives the
+    header model_id it arrived under (first 16 bytes of its own
+    sha256); a mismatched manifest is rejected and logged in
+    "manifest_rejects"."""
     by_model = {}
     for e in entries:
         if not is_provenance_valid(e, origin_account):
@@ -247,11 +267,31 @@ def collect_chunks(entries, origin_account, max_total=ABS_MAX_CHUNKS):
                 continue
             slot = by_model.setdefault(u["model_id"].hex(),
                                        {"manifest": None, "manifests": [],
-                                        "chunks": {}, "conflicts": []})
+                                        "chunks": {}, "conflicts": [],
+                                        "total": None,
+                                        "total_conflicts": [],
+                                        "manifest_rejects": []})
+            if slot["total"] is None:
+                slot["total"] = u["total"]
+            elif u["total"] != slot["total"]:
+                slot["total_conflicts"].append(
+                    {"index": u["index"], "declared": u["total"],
+                     "expected": slot["total"]})
+                continue
             if u["index"] == 0:
                 try:
                     man = json.loads(u["data"].decode("utf-8"))
                 except Exception:
+                    continue
+                try:
+                    want_mid = bytes.fromhex(man.get("sha256", ""))[:16]
+                except Exception:
+                    want_mid = None
+                if want_mid != u["model_id"]:
+                    slot["manifest_rejects"].append(
+                        {"reason": "manifest content hash does not "
+                                   "derive the header model_id",
+                         "sha256": man.get("sha256")})
                     continue
                 if all(canonical_json(man) != canonical_json(x)
                        for x in slot["manifests"]):
@@ -403,7 +443,8 @@ def cmd_fetch(args):
     if manifest is None:
         raise SystemExit("no manifest in that account's history matches the "
                          "trusted identifier")
-    validate_manifest(manifest)
+    fetch_bound = 26214400 + (16 if manifest.get("encrypted") else 0)
+    validate_manifest(manifest, max_file_bytes=fetch_bound)
     if want_sha and manifest["sha256"] != want_sha:
         raise SystemExit("manifest content hash does not match the trusted identifier")
     if want_man and manifest.get("manifest_sha256") != want_man:
@@ -411,7 +452,8 @@ def cmd_fetch(args):
     if slot["conflicts"]:
         print(f"note: {len(slot['conflicts'])} conflicting duplicate chunk(s) "
               f"ignored (first validated occurrence kept): {slot['conflicts'][:10]}")
-    blob = join_chunks(slot["chunks"], manifest)
+    blob = join_chunks(slot["chunks"], manifest,
+                       max_blob_bytes=fetch_bound)
     print(f"reassembled {len(blob):,} bytes (hash verified against manifest)")
     if manifest.get("encrypted"):
         # AUTOPILOT-SPEC §8: decrypt after reassembly, verify plaintext hash
