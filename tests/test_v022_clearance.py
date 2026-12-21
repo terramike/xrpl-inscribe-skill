@@ -36,6 +36,7 @@ class FakeClient:
         self.lines_error = None      # AccountLines raises
         self.nfts_error = None       # AccountNFTs raises
         self.lines_missing = False   # AccountLines result lacks "lines"
+        self.nfts_missing = False    # AccountNFTs result lacks the field
         self.omit_reserves = False   # ServerInfo lacks reserve fields
         self.rpc_error_types = set() # request types answered with an error response
         self.complete_ledgers = "1-999999999"
@@ -75,6 +76,8 @@ class FakeClient:
         if name == "AccountNFTs":
             if self.nfts_error:
                 raise RuntimeError(self.nfts_error)
+            if self.nfts_missing:
+                return _Resp({"account": self.address})
             return _Resp({"account_nfts": list(self.nfts)})
         if name == "Tx":
             h = req.transaction
@@ -357,6 +360,42 @@ class TestH04Journal(ExecutorBase):
             self.assertTrue(e["local_hash"]
                             and len(e["local_hash"]) == 64)
             self.assertTrue(e["hash"])   # response hash recorded
+
+class TestFailClosedRPC(ExecutorBase):
+    """SOL scenario 6: RPC failure modes must halt, never default."""
+
+    def test_rpc_error_status_halts_account_info(self):
+        self.fake.rpc_error_types = {"AccountInfo"}
+        with self.assertRaises(core.Halt):
+            core._account_info(self.fake, self.addr)
+
+    def test_rpc_error_status_halts_purity(self):
+        self.fake.rpc_error_types = {"AccountLines"}
+        with self.assertRaises(core.Halt):
+            core.check_wallet_purity(self.fake, self.addr, True)
+
+    def test_missing_lines_field_is_an_error(self):
+        self.fake.lines_missing = True
+        with self.assertRaises(core.Halt):
+            core.check_wallet_purity(self.fake, self.addr, False)
+
+    def test_missing_nfts_field_is_an_error(self):
+        self.fake.nfts_missing = True
+        with self.assertRaises(core.Halt):
+            core.check_wallet_purity(self.fake, self.addr, False)
+
+    def test_missing_reserve_data_halts(self):
+        self.fake.omit_reserves = True
+        with self.assertRaises(core.Halt):
+            core.reserve_drops(self.fake, self.addr)
+
+    def test_failed_tx_lookup_is_pending_not_expired(self):
+        # a lookup failure must never be read as expiry (H-04):
+        # reconcile_tx reports pending; the journal's coverage
+        # proof is the only expiry path
+        self.fake.rpc_error_types = {"Tx"}
+        out = core.reconcile_tx(self.fake, "AB" * 32)
+        self.assertEqual(out["state"], "pending")
 
 if __name__ == "__main__":
     unittest.main()

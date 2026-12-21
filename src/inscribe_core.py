@@ -663,13 +663,25 @@ def client_for(network):
     return JsonRpcClient(NETWORKS[network]["url"])
 
 def _rpc(c, req, what):
-    """Fail-closed RPC: any transport/RPC error becomes a Halt."""
+    """Fail-closed RPC (v0.2.2): transport errors, unsuccessful
+    response statuses, and error payloads ALL become a Halt — a
+    caller never receives a half-empty result it could mistake for
+    ground truth (the re-audit found the executor proceeding on
+    empty defaults)."""
     try:
-        return c.request(req).result
+        resp = c.request(req)
     except Halt:
         raise
     except Exception as e:
         raise Halt(f"RPC failed during {what}: {type(e).__name__}: {str(e)[:160]}")
+    ok = getattr(resp, "is_successful", None)
+    if callable(ok) and not ok():
+        raise Halt(f"RPC returned an unsuccessful response during {what}")
+    result = resp.result
+    if isinstance(result, dict) and result.get("error"):
+        raise Halt(f"RPC error during {what}: {result.get('error')}: "
+                   f"{str(result.get('error_message', ''))[:120]}")
+    return result
 
 def scan_history(c, address):
     from xrpl.models.requests import AccountTx
@@ -678,6 +690,10 @@ def scan_history(c, address):
         req = AccountTx(account=address, ledger_index_min=-1, ledger_index_max=-1,
                         limit=200, forward=True, **({"marker": marker} if marker else {}))
         r = _rpc(c, req, "account_tx scan")
+        if "transactions" not in r:
+            raise Halt("account_tx response is missing the transactions "
+                       "field — refusing to treat missing data as an "
+                       "empty history (fail-closed)")
         txs += r["transactions"]; marker = r.get("marker")
         if not marker:
             break
@@ -719,7 +735,10 @@ def reserve_drops(c, addr):
     base = led.get("reserve_base_xrp", led.get("reserve_base_xahau"))
     inc = led.get("reserve_inc_xrp", led.get("reserve_inc_xahau"))
     if base is None or inc is None:
-        base, inc = Decimal("1"), Decimal("0.2")   # documented fallback
+        raise Halt("node did not report reserve parameters "
+                   "(reserve_base / reserve_inc) — refusing to guess "
+                   "the reserve from a hard-coded fallback "
+                   "(fail-closed, v0.2.2)")
     owner_count = int(_account_info(c, addr).get("OwnerCount", 0))
     drops = (Decimal(str(base)) + Decimal(str(inc)) * owner_count) * 1_000_000
     return int(drops)
@@ -734,7 +753,11 @@ def check_wallet_purity(c, addr, mainnet):
         req = AccountLines(account=addr, limit=200,
                            **({"marker": marker} if marker else {}))
         r = _rpc(c, req, "account_lines (purity)")
-        lines += r.get("lines", []); marker = r.get("marker")
+        if "lines" not in r:
+            raise Halt("account_lines response is missing the lines "
+                       "field — refusing to treat missing data as a "
+                       "pure wallet (fail-closed)")
+        lines += r["lines"]; marker = r.get("marker")
         if not marker:
             break
     nonzero = [l for l in lines if Decimal(str(l["balance"])) != 0]
@@ -743,11 +766,15 @@ def check_wallet_purity(c, addr, mainnet):
         req = AccountNFTs(account=addr, limit=100,
                           **({"marker": marker} if marker else {}))
         try:
-            r = c.request(req).result
-        except Exception as e:
-            nft_err = f"{type(e).__name__}: {str(e)[:120]}"
+            r = _rpc(c, req, "account_nfts (purity)")
+        except Halt as e:
+            nft_err = str(e)
             break
-        nfts += r.get("account_nfts", []); marker = r.get("marker")
+        if "account_nfts" not in r:
+            raise Halt("account_nfts response is missing the "
+                       "account_nfts field — refusing to treat "
+                       "missing data as an empty wallet (fail-closed)")
+        nfts += r["account_nfts"]; marker = r.get("marker")
         if not marker:
             break
     if nft_err and mainnet:
@@ -770,8 +797,13 @@ def reconcile_tx(c, tx_hash, lls_hint=None):
     outcome (audit §3). Returns {"state": validated|pending|expired,
     "result": str|None, "fee_drops": int}."""
     from xrpl.models.requests import Tx
+    # status-aware but NOT Halt-raising: a failed lookup here means
+    # "not proven validated" (pending) — expiry is decided by the
+    # journal's coverage proof, never by a lookup failure (H-04)
     try:
-        r = c.request(Tx(transaction=tx_hash)).result
+        resp = c.request(Tx(transaction=tx_hash))
+        ok = getattr(resp, "is_successful", None)
+        r = resp.result if not callable(ok) or ok() else None
     except Exception:
         r = None
     if r and r.get("validated"):
@@ -783,7 +815,10 @@ def reconcile_tx(c, tx_hash, lls_hint=None):
     if lls_hint is not None:
         from xrpl.models.requests import ServerInfo
         try:
-            seq = c.request(ServerInfo()).result["info"]["validated_ledger"]["seq"]
+            resp = c.request(ServerInfo())
+            ok = getattr(resp, "is_successful", None)
+            seq = resp.result["info"]["validated_ledger"]["seq"] \
+                if not callable(ok) or ok() else None
         except Exception:
             seq = None
         if seq is not None and seq > lls_hint + 5:
