@@ -126,3 +126,60 @@ testnet rehearsal of the exact two plans → per-plan approvals →
 SKILL.md inscription → bundle inscription → fetch + verify both
 from mainnet → repo flips public + v0.2.1 tagged. Announcement copy
 is a separate, later decision.
+
+## v0.2.2 fix-round rulings (SOL re-audit HOLD, 2026-12-21)
+
+Mike green-lit all v0.2.2 fixes and ruled his parts:
+
+1. **Trust anchor — FULL (Mike, 2026-12-21).** The production
+   policy keypair is generated on Mike's own device, never on the
+   executor machine (the on-machine keygen command is removed).
+   The installed public key's fingerprint (short human-readable
+   hash form) goes on paper in his safe; the executor displays the
+   fingerprint of the key it is trusting at every ceremony (policy
+   install, go-live, mainnet plan approval), and Mike eyeball-checks
+   it against the paper before signing. The documented-limitation
+   path was offered and declined.
+2. **Mainnet consent — PER-PLAN SIGNATURE (Mike, 2026-12-21).**
+   For mainnet, plan approval is cryptographic: Mike signs the
+   plan's hash with the policy key in the offline helper; the
+   executor verifies the signature before signing anything. No
+   standing unlock window for approvals. (Network authorization
+   remains a signed policy with revision counter + signed
+   revocation, closing the H-03.2 replay hole; testnet approvals
+   keep the recorded chat-word model.)
+3. **Key birthplace — OFFLINE HTML PAGE (Mike, 2026-12-21).** One
+   self-contained file, zero installs, zero network: pure-JS
+   Ed25519 inside the page (no WebCrypto dependency). It generates
+   the production keypair on Mike's device, displays the private
+   key once for custody (Ruling 3 of the release interview), and
+   serves as his signing desk for policies, revocations, and
+   mainnet plan hashes. Python-helper-only and ship-both were
+   offered and declined.
+
+## v0.2.2 interview status: CLOSED 2026-12-21 — all three parts ruled.
+
+## Release-model ruling — SIMPLE EDITION is the release (Mike, 2026-12-21)
+
+Mike's call, verbatim sense: SOL's rounds keep making the tool
+harder than the original idea — "we want a tool that simply and
+easily inscribes, we're not selling it to the NSA." Disposition:
+
+- **v0.2.2 (hardened) finishes building and is PARKED** as a future
+  hardened edition (branch), not the release line.
+- **The release is the SIMPLE EDITION:** v0.2.1 + the two
+  correctness fixes cherry-picked from the hardened work —
+  H-01.1 (cumulative spend ledger; the tool must never overspend
+  an approved plan) and H-04 (journal-before-submit; plain
+  reliability) — plus an honest docs pass: cooperative model,
+  guardrails-not-vaults, dedicated wallet + small float is the
+  real blast-radius control, encryption stays an optional flag
+  and leaves the headline.
+- SOL's HOLDs stand on the record for the hardened claims; the
+  simple edition publishes under its own stated model. SOL
+  advises; Mike decides.
+- Release-interview consequences: no production policy-key
+  ceremony for the simple edition (Ruling 3 of the release
+  interview is moot on this line; the typed go-live ceremony and
+  per-plan chat approvals stand). Mainnet float (5 XRP), two
+  inscriptions, testnet rehearsal — unchanged.
