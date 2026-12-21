@@ -1,0 +1,35 @@
+#!/usr/bin/env python3
+"""inscribe-plan — build an inscription plan and print it in full.
+Never sees the seed, never submits (AUTOPILOT-SPEC §1/§2)."""
+import argparse, json, os, sys
+sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "src"))
+import inscribe_core as core
+
+def main():
+    ap = argparse.ArgumentParser(prog="inscribe-plan")
+    ap.add_argument("file")
+    ap.add_argument("--network", default="xrpl-testnet", choices=list(core.NETWORKS))
+    ap.add_argument("--encrypt", action="store_true",
+                    help="encrypt the file before chunking (passphrase via "
+                         "INSCRIBE_PASSPHRASE env or hidden prompt)")
+    ap.add_argument("--description", default="")
+    args = ap.parse_args()
+    try:
+        policy = core.load_policy()
+        pw = core.get_passphrase() if args.encrypt else None
+        env = core.build_plan(args.file, args.network, policy,
+                              encrypt=args.encrypt, passphrase=pw,
+                              description=args.description)
+    except core.Halt as e:
+        print(f"PLAN REFUSED: {e}")
+        return 1
+    plan = env["plan"]
+    print(json.dumps(plan, indent=2))
+    print(f"\nPLAN HASH: {env['plan_hash']}")
+    print("Nothing was submitted. Approval is the human's word in chat; "
+          "record it with:")
+    print(f"  inscribe-approve {env['plan_hash']}")
+    return 0
+
+if __name__ == "__main__":
+    sys.exit(main())

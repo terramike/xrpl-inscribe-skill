@@ -54,7 +54,7 @@ def unpack_chunk(raw):
             "chunk_sha256": raw[29:61], "data": raw[61:],
             "hash_ok": hashlib.sha256(raw[61:]).digest() == raw[29:61]}
 
-def build_chunks(blob, filename, description=""):
+def build_chunks(blob, filename, description="", extra=None):
     file_hash = hashlib.sha256(blob).hexdigest()
     model_id = bytes.fromhex(file_hash)[:16]
     data = [blob[i:i + CHUNK_DATA] for i in range(0, len(blob), CHUNK_DATA)] or [b""]
@@ -63,6 +63,8 @@ def build_chunks(blob, filename, description=""):
                 "size_bytes": len(blob), "sha256": file_hash,
                 "chunk_data_bytes": CHUNK_DATA, "data_chunks": len(data),
                 "description": description}
+    if extra:
+        manifest.update(extra)
     payloads = [pack_chunk(0, total, model_id, json.dumps(manifest).encode())]
     payloads += [pack_chunk(i + 1, total, model_id, ch) for i, ch in enumerate(data)]
     return payloads, manifest
@@ -187,9 +189,21 @@ def cmd_fetch(args):
     if manifest is None:
         raise SystemExit("no XMDL/1 manifest found for that account/model")
     blob = join_chunks(chunks, manifest)
+    print(f"reassembled {len(blob):,} bytes (hash verified against manifest)")
+    if manifest.get("encrypted"):
+        # AUTOPILOT-SPEC §8: decrypt after reassembly, verify plaintext hash
+        sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+        import inscribe_core
+        pw = inscribe_core.get_passphrase()
+        try:
+            blob = inscribe_core.decrypt_blob(blob, manifest, pw)
+        except Exception as e:
+            raise SystemExit(f"DECRYPTION FAILED ({type(e).__name__}) — "
+                             f"wrong passphrase or corrupted ciphertext; nothing written")
+        print(f"decrypted OK; plaintext sha256 verified: {manifest['plaintext_sha256']}")
     with open(args.outfile, "wb") as f:
         f.write(blob)
-    print(f"reassembled {len(blob):,} bytes -> {args.outfile}")
+    print(f"written -> {args.outfile}")
     print(f"sha256 verified against manifest: {manifest['sha256']}")
     return 0
 

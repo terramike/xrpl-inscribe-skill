@@ -1,0 +1,22 @@
+#!/usr/bin/env python3
+"""inscribe-approve — record the human's approval of one exact plan hash.
+The approval itself is the human's word in chat; this command only
+records the hash that was approved (AUTOPILOT-SPEC §1)."""
+import argparse, sys, os
+sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "src"))
+import inscribe_core as core
+
+def main():
+    ap = argparse.ArgumentParser(prog="inscribe-approve")
+    ap.add_argument("plan_hash")
+    args = ap.parse_args()
+    try:
+        rec = core.record_approval(args.plan_hash)
+    except core.Halt as e:
+        print(f"APPROVAL REFUSED: {e}")
+        return 1
+    print(f"approval recorded for plan {args.plan_hash} at {rec['approved_at']}")
+    return 0
+
+if __name__ == "__main__":
+    sys.exit(main())
