@@ -230,12 +230,12 @@ def collect_chunks(entries, origin_account, max_total=ABS_MAX_CHUNKS):
         tx, _meta, _v = tx_parts(e)
         for m in tx.get("Memos", []):
             memo = m.get("Memo", {})
-            if memo.get("MemoType") != MEMO_TYPE.encode().hex().upper() \
+            if (memo.get("MemoType") or "").upper() != MEMO_TYPE.encode().hex().upper() \
                     or "MemoData" not in memo:
                 continue
             try:
                 u = decode_chunk_strict(bytes.fromhex(memo["MemoData"]), max_total)
-            except (ValueError, Exception):
+            except Exception:
                 continue
             slot = by_model.setdefault(u["model_id"].hex(),
                                        {"manifest": None, "chunks": {},
@@ -268,7 +268,7 @@ def validated_fees_for_model(entries, origin_account, model_id16):
             continue
         for m in tx.get("Memos", []):
             memo = m.get("Memo", {})
-            if memo.get("MemoType") != MEMO_TYPE.encode().hex().upper() \
+            if (memo.get("MemoType") or "").upper() != MEMO_TYPE.encode().hex().upper() \
                     or "MemoData" not in memo:
                 continue
             try:
