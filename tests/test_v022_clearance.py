@@ -118,11 +118,13 @@ def fake_submit(stx, client):
 
 def history_entry(payload, account, fee="12", result="tesSUCCESS",
                   validated=True, seq=0):
+    pseudo_hash = hashlib.sha256(
+        payload + fee.encode() + str(seq).encode()).hexdigest().upper()
     return {"validated": validated,
             "meta": {"TransactionResult": result},
             "ledger_index": 500,
             "tx_json": {"Account": account, "TransactionType": "AccountSet",
-                        "Fee": fee, "Sequence": seq,
+                        "Fee": fee, "Sequence": seq, "hash": pseudo_hash,
                         "Memos": [{"Memo": {
                             "MemoType": xi.MEMO_TYPE.encode().hex().upper(),
                             "MemoData": payload.hex().upper()}}]}}
@@ -131,6 +133,14 @@ class ExecutorBase(unittest.TestCase):
     def setUp(self):
         os.environ["INSCRIBE_HOME"] = _TMP
         os.environ["INSCRIBE_TEST_MODE"] = "1"
+        # per-test run-state isolation: the journal is wallet-wide
+        # by design (H-04) and stale checkpoints migrate into it, so
+        # a previous test's unresolved entry would correctly block
+        # this test's plans — clear run state between tests
+        runs = core._path("runs")
+        if os.path.isdir(runs):
+            for name in os.listdir(runs):
+                os.remove(os.path.join(runs, name))
         if not os.path.exists(core.wallet_path("xrpl-testnet")):
             self.wallet = core.create_wallet("xrpl-testnet")
         else:
@@ -182,7 +192,7 @@ class TestH011CumulativeLedger(ExecutorBase):
         payloads, manifest = xi.build_chunks_v2(data, "x.bin")
         self.fake.history.append(history_entry(
             payloads[2], self.addr, fee=str(junk_fee),
-            result="tecINSUFFICIENT_FUNDS"))
+            result="tecINSUFFICIENT_FUNDS", seq=7))
         stuck_hash = "CD" * 32
         self._write_ckpt(env["plan_hash"], [
             {"hash": stuck_hash, "chunk": 1, "fee": 12, "seq": 0,
@@ -213,44 +223,140 @@ class TestH011CumulativeLedger(ExecutorBase):
         self.assertEqual(res["fees_spent_actual_drops"], 222)
         self.assertIn(24, self.fake.submitted_fees)
 
+    def _journal_with_entry(self, plan_hash, tx_hash, fee=12):
+        journal = core.Journal("xrpl-testnet")
+        e = journal.add({"plan_hash": plan_hash, "chunk": 0, "seq": 0,
+                         "fee": fee, "lls": 10 ** 9,
+                         "ledger_seq_at_submit": 900,
+                         "local_hash": None, "hash": tx_hash,
+                         "supersedes": None})
+        return journal, e
+
     def test_H011_validated_fee_moves_atomically(self):
         # SOL scenario 2: a tx that validates DURING reconciliation
         # must enter validated spend in the same step that removes
         # its obligation — committed must never dip (112 -> 112).
         h = "EE" * 32
         self.fake.outcomes[h] = {"result": "tesSUCCESS", "fee": 12}
+        journal, e = self._journal_with_entry("atomic-plan-1", h)
         ledger = core.SpendLedger(1000)
-        ledger.reset(100, {h: 12})
+        ledger.reset(100, {e["id"]: 12})
         self.assertEqual(ledger.committed, 112)
-        ckpt = {"plan_hash": "p", "submitted": [
-            {"hash": h, "chunk": 0, "fee": 12, "seq": 0, "lls": 10 ** 9}],
-            "reconciled": {}, "batches": []}
-        p = core._path("runs", "atomic-test.json")
-        with open(p, "w") as f:
-            json.dump(ckpt, f)
-        core._reconcile_outstanding(self.fake, ckpt, p, wait=False,
-                                    ledger=ledger, counted_hashes=set())
+        plan = {"wallet": self.addr, "network": "xrpl-testnet"}
+        core._reconcile_journal(self.fake, journal, ledger, plan,
+                                "atomic-plan-1", [], None, None,
+                                wait=False, counted_hashes=set())
         self.assertEqual(ledger.validated, 112)
         self.assertEqual(ledger.obligated, {})
         self.assertEqual(ledger.committed, 112)
+        self.assertEqual(journal.unresolved("atomic-plan-1"), [])
 
     def test_H011_scan_counted_fee_never_double_counted(self):
         # the same, but the fee was already inside the scan figure:
         # resolving the obligation must NOT add it a second time
         h = "EE" * 32
         self.fake.outcomes[h] = {"result": "tesSUCCESS", "fee": 12}
+        journal, e = self._journal_with_entry("atomic-plan-2", h)
         ledger = core.SpendLedger(1000)
-        ledger.reset(112, {h: 12})
-        ckpt = {"plan_hash": "p", "submitted": [
-            {"hash": h, "chunk": 0, "fee": 12, "seq": 0, "lls": 10 ** 9}],
-            "reconciled": {}, "batches": []}
-        p = core._path("runs", "atomic-test2.json")
-        with open(p, "w") as f:
-            json.dump(ckpt, f)
-        core._reconcile_outstanding(self.fake, ckpt, p, wait=False,
-                                    ledger=ledger, counted_hashes={h})
+        ledger.reset(112, {e["id"]: 12})
+        plan = {"wallet": self.addr, "network": "xrpl-testnet"}
+        core._reconcile_journal(self.fake, journal, ledger, plan,
+                                "atomic-plan-2", [], None, None,
+                                wait=False, counted_hashes={h})
         self.assertEqual(ledger.validated, 112)
         self.assertEqual(ledger.obligated, {})
+
+class TestH04Journal(ExecutorBase):
+    """SOL scenario 4: journal-before-submit (H-04)."""
+
+    def test_H04_crash_after_submit_resolved_by_sequence_scan(self):
+        # a tx was signed, journaled, and ACCEPTED by the network,
+        # but the process died before the response hash was recorded
+        # (journal hash is None; only the locally computed hash and
+        # the sequence survive). The next run must resolve it by
+        # sequence scan — not resubmit the chunk, not halt.
+        data = os.urandom(3000)
+        env, _ = self._plan(data)
+        plan = env["plan"]
+        payloads, _m = xi.build_chunks_v2(data, plan["file"])
+        stx = core._build_chunk_tx(self.wallet, plan, payloads[0], 12,
+                                   0, 10 ** 9)
+        local_hash = core._local_tx_hash(stx)
+        self.assertTrue(local_hash and len(local_hash) == 64)
+        fake_submit(stx, self.fake)          # network accepted it
+        journal = core.Journal("xrpl-testnet")
+        e = journal.add({"plan_hash": env["plan_hash"], "chunk": 0,
+                         "seq": 0, "fee": 12, "lls": 10 ** 9,
+                         "ledger_seq_at_submit": 900,
+                         "local_hash": local_hash, "hash": None,
+                         "supersedes": None})
+        res = core.execute_plan(env["plan_hash"])
+        self.assertEqual(res["status"], "complete")
+        after = [x for x in core.Journal("xrpl-testnet").entries
+                 if x["id"] == e["id"]][0]
+        self.assertEqual(after["state"], "reconciled")
+        self.assertEqual(after["result"], "tesSUCCESS")
+        # chunk 0 was NOT resubmitted: 1 (crashed) + 4 (rest) submits
+        self.assertEqual(self.fake.submit_calls, 5)
+
+    def test_H04_unresolvable_journal_entry_halts(self):
+        # an entry that can neither validate, be proven consumed,
+        # nor provably expire — and whose fee is already AT the band
+        # max, so no fee-bump remedy exists — blocks ALL new signing
+        data = os.urandom(3000)
+        env, _ = self._plan(data)
+        journal = core.Journal("xrpl-testnet")
+        journal.add({"plan_hash": env["plan_hash"], "chunk": 0,
+                     "seq": 0, "fee": 48, "lls": 10 ** 9,
+                     "ledger_seq_at_submit": 900,
+                     "local_hash": None, "hash": "FF" * 32,
+                     "supersedes": None})
+        with self.assertRaises(core.Halt) as cm:
+            core.execute_plan(env["plan_hash"])
+        self.assertIn("unresolved submission", str(cm.exception))
+        self.assertEqual(self.fake.submit_calls, 0)
+
+    def test_H04_other_plan_outstanding_blocks_new_plan(self):
+        # wallet-wide reconciliation: another plan's unresolved
+        # entry blocks this plan before its first signature
+        data = os.urandom(100)
+        env, _ = self._plan(data)
+        journal = core.Journal("xrpl-testnet")
+        journal.add({"plan_hash": "f" * 64, "chunk": 0, "seq": 0,
+                     "fee": 12, "lls": 10 ** 9,
+                     "ledger_seq_at_submit": 900,
+                     "local_hash": None, "hash": "AB" * 32,
+                     "supersedes": None})
+        with self.assertRaises(core.Halt) as cm:
+            core.execute_plan(env["plan_hash"])
+        self.assertIn("wallet-wide", str(cm.exception))
+        self.assertEqual(self.fake.submit_calls, 0)
+
+    def test_H04_created_ledger_seq_mandatory(self):
+        path = self._tmpfile(b"data")
+        policy = core.load_policy()
+        with self.assertRaises(core.Halt):
+            core.build_plan(path, "xrpl-testnet", policy)
+        env, _ = self._plan(b"data")
+        plan = dict(env["plan"])
+        plan["created_ledger_seq"] = None
+        with self.assertRaises(core.Halt):
+            core.validate_plan_schema(plan)
+
+    def test_H04_journal_records_every_submission(self):
+        data = os.urandom(100)
+        env, _ = self._plan(data)
+        res = core.execute_plan(env["plan_hash"])
+        self.assertEqual(res["status"], "complete")
+        entries = [e for e in core.Journal("xrpl-testnet").entries
+                   if e["plan_hash"] == env["plan_hash"]]
+        self.assertEqual(len(entries), env["plan"]["total_chunks"])
+        for e in entries:
+            self.assertEqual(e["state"], "reconciled")
+            self.assertEqual(e["fee_actual"], 12)
+            self.assertTrue(e["local_hash"]
+                            and len(e["local_hash"]) == 64)
+            self.assertTrue(e["hash"])   # response hash recorded
 
 if __name__ == "__main__":
     unittest.main()

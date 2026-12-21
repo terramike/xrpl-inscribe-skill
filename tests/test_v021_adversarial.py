@@ -119,6 +119,14 @@ class ExecutorBase(unittest.TestCase):
     def setUp(self):
         os.environ["INSCRIBE_HOME"] = _TMP
         os.environ["INSCRIBE_TEST_MODE"] = "1"
+        # per-test run-state isolation (v0.2.2 H-04): the
+        # submission journal is wallet-wide by design and stale
+        # checkpoints migrate into it, so a previous test's
+        # unresolved entry would correctly block this test's plans
+        runs = core._path("runs")
+        if os.path.isdir(runs):
+            for name in os.listdir(runs):
+                os.remove(os.path.join(runs, name))
         if not os.path.exists(core.wallet_path("xrpl-testnet")):
             self.wallet = core.create_wallet("xrpl-testnet")
         else:

@@ -25,7 +25,7 @@ State home: ~/.inscribe/ — the INSCRIBE_HOME override exists ONLY for
 isolated test environments (INSCRIBE_TEST_MODE=1) and test mode
 hard-refuses all mainnet networks and non-test policy keys.
 """
-import hashlib, json, math, os, sys, threading, time
+import hashlib, json, math, os, sys, threading, time, uuid
 from datetime import datetime, timezone
 from decimal import Decimal
 
@@ -33,7 +33,7 @@ sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 from xrpl_inscribe import (build_chunks_v2, unpack_chunk, collect_chunks,
                            validated_fees_for_model, validate_manifest,
                            canonical_json, manifest_sha256, inscription_id,
-                           CHUNK_DATA, HEADER_LEN)
+                           tx_parts, CHUNK_DATA, HEADER_LEN)
 
 # ------------------------------------------------------------------ state
 def test_mode():
@@ -537,9 +537,11 @@ def validate_plan_schema(plan):
     if not _is_int(plan.get("worst_case_total_drops")) \
             or plan["worst_case_total_drops"] != sum(band["per_chunk_max_fees"]):
         bad("worst_case_total_drops != sum(per_chunk_max_fees)")
-    if plan.get("created_ledger_seq") is not None \
-            and not _is_int(plan["created_ledger_seq"]):
-        bad("created_ledger_seq must be an integer or null")
+    if not _is_int(plan.get("created_ledger_seq")):
+        bad("created_ledger_seq must be an integer (H-04: the planner "
+            "records the ledger sequence at plan creation — history "
+            "coverage checks and journal expiry proofs depend on it; "
+            "plans without it are refused)")
     return plan
 
 def prepare_blob(file_bytes, encrypt, passphrase=None):
@@ -555,6 +557,10 @@ def prepare_blob(file_bytes, encrypt, passphrase=None):
 def build_plan(file_path, network, policy, encrypt=False, passphrase=None,
                description="", fee_base_override=None, fee_max_override=None,
                created_ledger_seq=None):
+    if created_ledger_seq is None:
+        raise Halt("plans must record created_ledger_seq — the planner "
+                   "reads the current validated ledger sequence from the "
+                   "network at plan time (H-04); refusing to plan blind")
     check_network_allowed(network, policy)
     if network == "xahau-mainnet":
         # AUTOPILOT-SPEC §6 deviation (a): Xahau mainnet pricing needs the
@@ -896,6 +902,348 @@ def _entry_hash(entry):
     tx = entry.get("tx_json") or entry.get("tx") or {}
     return tx.get("hash") or entry.get("hash")
 
+def _local_tx_hash(stx):
+    """The tx hash rippled will assign, computed locally from the
+    signed blob (SHA-512-half of TXN-prefix || binary encoding).
+    Verified against live testnet node responses in the v0.2.2
+    drills. Returns None if local encoding is unavailable — the
+    journal still records sequence/fee/LastLedgerSequence and
+    resolution falls back to the sequence scan."""
+    try:
+        from xrpl.asyncio.transaction.main import _prepare_transaction
+        from xrpl.core import binarycodec
+        blob = binarycodec.encode(_prepare_transaction(stx))
+        return hashlib.sha512(b"TXN\x00" + bytes.fromhex(blob)) \
+            .hexdigest()[:64].upper()
+    except Exception:
+        return None
+
+def _now():
+    return datetime.now(timezone.utc).isoformat()
+
+class Journal:
+    """H-04: the wallet-wide submission journal
+    (runs/journal-<network>.json). EVERY submission is persisted
+    BEFORE it is sent — plan hash, chunk, sequence, locally computed
+    tx hash, fee, LastLedgerSequence, ledger sequence at submit — so
+    a crash between network acceptance and the submit response
+    leaves a durable record. No plan may sign anything while the
+    journal holds an unresolved entry for the wallet: the entry must
+    validate, be proven consumed, or be proven expired WITH history
+    coverage of the submission window (a failed lookup alone is
+    never proof of expiry)."""
+
+    def __init__(self, network):
+        self.network = network
+        self.path = _path("runs", f"journal-{network}.json")
+        self.entries = []
+        self._lock = threading.Lock()
+        if os.path.exists(self.path):
+            with open(self.path) as f:
+                self.entries = json.load(f).get("entries", [])
+
+    def save(self):
+        tmp = self.path + ".tmp"
+        with open(tmp, "w") as f:
+            json.dump({"network": self.network, "entries": self.entries},
+                      f, indent=2)
+        os.replace(tmp, self.path)
+
+    def add(self, entry):
+        with self._lock:
+            entry = dict(entry)
+            entry.setdefault("id", uuid.uuid4().hex[:16])
+            entry.setdefault("state", "outstanding")
+            entry.setdefault("result", None)
+            entry.setdefault("fee_actual", None)
+            entry.setdefault("created_at", _now())
+            self.entries.append(entry)
+            self.save()
+            return entry
+
+    def mark(self, entry, **kw):
+        with self._lock:
+            entry.update(kw)
+            self.save()
+            return entry
+
+    def unresolved(self, plan_hash=None):
+        return [e for e in self.entries
+                if e.get("state") == "outstanding"
+                and (plan_hash is None or e.get("plan_hash") == plan_hash)]
+
+    def migrate_ckpts(self):
+        """Import unresolved submissions recorded by pre-journal
+        checkpoints (v0.2.1 and earlier runs/*.json files), so an
+        old crash window is honoured by the same gate."""
+        runs = os.path.dirname(self.path)
+        known = {e.get("hash") for e in self.entries if e.get("hash")}
+        imported = 0
+        for name in sorted(os.listdir(runs)):
+            if name.startswith("journal-") or not name.endswith(".json"):
+                continue
+            try:
+                with open(os.path.join(runs, name)) as f:
+                    ck = json.load(f)
+            except Exception:
+                continue
+            reconciled = ck.get("reconciled", {})
+            for s in ck.get("submitted", []):
+                h = s.get("hash")
+                if not h or h in reconciled or h in known:
+                    continue
+                self.add({"plan_hash": ck.get("plan_hash")
+                          or name[:-len(".json")],
+                          "chunk": s.get("chunk"), "seq": s.get("seq"),
+                          "fee": int(s.get("fee", 0)), "lls": s.get("lls"),
+                          "ledger_seq_at_submit": None,
+                          "local_hash": None, "hash": h,
+                          "supersedes": None, "migrated_from_ckpt": True})
+                known.add(h)
+                imported += 1
+        return imported
+
+def _history_maps(entries):
+    """Index a validated history scan by tx hash and by sequence."""
+    by_hash, by_seq = {}, {}
+    for e in entries:
+        tx, meta, validated = tx_parts(e)
+        if not validated:
+            continue
+        h = _entry_hash(e)
+        if h:
+            by_hash[h] = (tx, meta)
+        if tx.get("Sequence") is not None:
+            by_seq.setdefault(int(tx["Sequence"]), (tx, meta, h))
+    return by_hash, by_seq
+
+def _resolve_entry(c, entry, by_hash, by_seq, acct_seq, cur_seq, cov_lo):
+    """Resolve one journal entry against network ground truth.
+    Returns (state, fee_drops, result, found_hash) with state in
+    {validated, consumed, expired, pending}. Expiry requires BOTH
+    cur_seq > LastLedgerSequence + 5 AND the node's complete-ledger
+    coverage starting at or before the ledger sequence recorded at
+    submission — a failed lookup is NEVER expiry (H-04)."""
+    for h in (entry.get("hash"), entry.get("local_hash")):
+        if h:
+            out = reconcile_tx(c, h)
+            if out["state"] == "validated":
+                return ("validated", out["fee_drops"], out["result"], h)
+    seq = entry.get("seq")
+    if seq is not None and seq in by_seq:
+        tx, meta, hh = by_seq[seq]
+        if hh is not None and entry.get("hash") and entry["hash"] != hh:
+            return ("consumed", 0, "sequence_consumed", None)
+        if hh is None and entry.get("hash"):
+            pass    # occupant's hash unknown: cannot confirm it is
+                    # ours — stay pending rather than guess
+        else:
+            return ("validated", int(tx.get("Fee", "0")),
+                    meta.get("TransactionResult"), hh)
+    if seq is not None and acct_seq is not None and seq < acct_seq:
+        return ("consumed", 0, "sequence_consumed", None)
+    lls = entry.get("lls")
+    base = entry.get("ledger_seq_at_submit")
+    if lls is not None and cur_seq is not None and cur_seq > lls + 5 \
+            and base is not None and cov_lo is not None \
+            and cov_lo <= base:
+        return ("expired", 0, "expired_unvalidated", None)
+    return ("pending", 0, None, None)
+
+def _network_picture(c, address):
+    """Best-effort fresh (acct_seq, cur_seq, coverage_low). Missing
+    pieces stay None, which makes resolution CONSERVATIVE (no expiry
+    proof, no consumption proof) — never the reverse."""
+    try:
+        acct_seq = int(_account_info(c, address)["Sequence"])
+    except Exception:
+        acct_seq = None
+    try:
+        cur_seq = server_info(c)["validated_ledger"]["seq"]
+    except Exception:
+        cur_seq = None
+    try:
+        cov_lo, _ = complete_ledgers_range(c)
+    except Halt:
+        cov_lo = None
+    return acct_seq, cur_seq, cov_lo
+
+def _build_chunk_tx(wallet, plan, payload, fee, seq, lls):
+    from xrpl.models.transactions import AccountSet, Memo
+    from xrpl.transaction import sign
+    from xrpl.utils import str_to_hex
+    net = NETWORKS[plan["network"]]
+    kw = {"account": plan["wallet"], "sequence": seq, "fee": str(fee),
+          "last_ledger_sequence": lls,
+          "memos": [Memo(memo_type=str_to_hex("M1"),
+                         memo_data=payload.hex().upper())]}
+    if net["network_id"]:
+        kw["network_id"] = net["network_id"]
+    return sign(AccountSet(**kw), wallet)
+
+def _journal_submit_tx(c, journal, plan_hash, ci, stx, fee, seq, lls,
+                       cur_seq, supersedes=None):
+    """Journal-before-submit (H-04): the entry — with the locally
+    computed tx hash — is persisted BEFORE the signed tx leaves the
+    machine; the node's response hash is recorded when it returns.
+    Returns (entry, engine_result)."""
+    from xrpl.transaction import submit
+    entry = journal.add({"plan_hash": plan_hash, "chunk": ci,
+                         "seq": seq, "fee": int(fee), "lls": lls,
+                         "ledger_seq_at_submit": cur_seq,
+                         "local_hash": _local_tx_hash(stx),
+                         "hash": None, "supersedes": supersedes})
+    r = submit(stx, c).result
+    eng = r.get("engine_result")
+    resp_hash = (r.get("tx_json") or {}).get("hash")
+    if resp_hash:
+        journal.mark(entry, hash=resp_hash)
+    return entry, eng
+
+def _try_escalate(c, journal, ledger, plan, plan_hash, payloads, band,
+                  wallet, entry):
+    """Fee-bump replacement for a stuck journal entry: a new tx,
+    same sequence, higher fee, journaled before submission (H-04).
+    Runs FRESH policy / network / balance / reserve checks first —
+    a bump is a new authorization decision, not a continuation —
+    and the cumulative-ledger budget assertion runs before the
+    signature. Returns the replacement entry, or None when the band
+    max is already reached (the caller then keeps waiting / halts
+    at its deadline)."""
+    ci = entry["chunk"]
+    cap_i = band["per_chunk_max_fees"][ci]
+    if entry["fee"] >= cap_i:
+        return None
+    policy, _pi = effective_policy()
+    check_network_allowed(plan["network"], policy)
+    fam = NETWORKS[plan["network"]]["family"]
+    if band["band_max_drops"] > int(policy["fee_cap_drops"][fam]):
+        raise Halt("policy per-tx fee cap no longer covers the plan's "
+                   "band max — refusing to fee-bump")
+    info = _account_info(c, plan["wallet"])
+    balance = int(info["Balance"])
+    reserve = reserve_drops(c, plan["wallet"])
+    fee = int(entry["fee"])
+    while True:
+        fee2 = min(cap_i, max(fee * 2, fee + 5))
+        if fee2 <= fee:
+            return None
+        ledger.assert_can_sign(fee2, chunk=ci, extra=-int(entry["fee"]))
+        if balance - reserve < fee2:
+            raise Halt("balance minus live reserve cannot cover a "
+                       "fee-bump — refusing to sign")
+        cur = server_info(c)["validated_ledger"]["seq"]
+        lls2 = cur + LEDGER_WINDOW
+        stx = _build_chunk_tx(wallet, plan, payloads[ci], fee2,
+                              entry["seq"], lls2)
+        new_entry, eng = _journal_submit_tx(
+            c, journal, plan_hash, ci, stx, fee2, entry["seq"], lls2,
+            cur, supersedes=entry["id"])
+        if eng == "telINSUF_FEE_P":
+            journal.mark(new_entry, state="reconciled",
+                         result="telINSUF_FEE_P", fee_actual=0)
+            fee = fee2
+            continue
+        if eng in ("tesSUCCESS", "terQUEUED", "terPRE_SEQ"):
+            journal.mark(entry, state="reconciled",
+                         result="superseded_by_fee_bump", fee_actual=0)
+            ledger.supersede(entry["id"], new_entry["id"], fee2)
+            audit("fee_bump_replacement", plan_hash=plan_hash, chunk=ci,
+                  old_fee=int(entry["fee"]), new_fee=fee2)
+            return new_entry
+        journal.mark(new_entry, state="reconciled",
+                     result=f"submit_failed:{eng}", fee_actual=0)
+        return None
+
+def _reconcile_journal(c, journal, ledger, plan, plan_hash, payloads,
+                       band, wallet, wait, counted_hashes=()):
+    """Resolve THIS plan's outstanding journal entries against
+    ground truth, fee-bumping stuck ones (subject to fresh checks).
+    Raises Halt if any stay unresolved past the deadline — the run
+    never signs past an unresolved submission (H-04)."""
+    deadline = time.time() + (RECONCILE_TIMEOUT_S if wait else 6)
+    grace = RECONCILE_GRACE_S if wait else 0
+    first_seen, bumped = {}, set()
+    while True:
+        pending = journal.unresolved(plan_hash)
+        if not pending:
+            return
+        entries = scan_history(c, plan["wallet"])
+        by_hash, by_seq = _history_maps(entries)
+        acct_seq, cur_seq, cov_lo = _network_picture(c, plan["wallet"])
+        acted = False
+        for e in pending:
+            state, fee, result, found = _resolve_entry(
+                c, e, by_hash, by_seq, acct_seq, cur_seq, cov_lo)
+            if state == "validated":
+                journal.mark(e, state="reconciled", result=result,
+                             fee_actual=fee,
+                             hash=found or e.get("hash"))
+                ledger.note_validated(
+                    e["id"], fee,
+                    already_counted=(found in counted_hashes
+                                     or e.get("hash") in counted_hashes))
+                acted = True
+                continue
+            if state in ("consumed", "expired"):
+                journal.mark(e, state="reconciled", result=result,
+                             fee_actual=0)
+                ledger.release(e["id"])
+                acted = True
+                continue
+            first_seen.setdefault(e["id"], time.time())
+            if band is not None and e["id"] not in bumped \
+                    and time.time() - first_seen[e["id"]] >= grace:
+                bumped.add(e["id"])
+                if _try_escalate(c, journal, ledger, plan, plan_hash,
+                                 payloads, band, wallet, e) is not None:
+                    acted = True
+        if acted:
+            continue
+        if time.time() > deadline:
+            e = pending[0]
+            raise Halt(
+                f"unresolved submission {e.get('hash') or e['id']} "
+                f"(chunk {e['chunk']}, plan {plan_hash[:16]}…) blocks "
+                f"new signing until it validates, is proven consumed, "
+                f"or provably expires — re-run to reconcile")
+        time.sleep(2)
+
+def _reconcile_wallet_wide(c, journal, except_plan, address):
+    """H-04: before ANY plan opens, outstanding journal entries
+    from OTHER plans on this wallet must resolve (one pass, no
+    escalation — another plan's stuck tx is resolved by re-running
+    that plan). Anything still pending halts the new plan before
+    its first signature."""
+    others = [e for e in journal.unresolved()
+              if e.get("plan_hash") != except_plan]
+    if not others:
+        return
+    entries = scan_history(c, address)
+    by_hash, by_seq = _history_maps(entries)
+    acct_seq, cur_seq, cov_lo = _network_picture(c, address)
+    still = []
+    for e in others:
+        state, fee, result, found = _resolve_entry(
+            c, e, by_hash, by_seq, acct_seq, cur_seq, cov_lo)
+        if state == "pending":
+            still.append(e)
+        else:
+            journal.mark(e, state="reconciled", result=result,
+                         fee_actual=fee if state == "validated" else 0,
+                         hash=found or e.get("hash"))
+    if still:
+        e = still[0]
+        raise Halt(
+            f"outstanding submission from plan "
+            f"{str(e.get('plan_hash'))[:16]}… (chunk {e['chunk']}, "
+            f"seq {e['seq']}) on this wallet is unresolved — it "
+            f"blocks opening plan {except_plan[:16]}… until it "
+            f"validates or provably expires (H-04 wallet-wide "
+            f"reconciliation)")
+    audit("wallet_wide_reconciled", plan_hash=except_plan,
+          resolved=len(others))
+
 def _save_ckpt(path, ckpt):
     tmp = path + ".tmp"
     with open(tmp, "w") as f:
@@ -1011,56 +1359,17 @@ def execute_plan(h, max_batches=None):
     ckpt = {"plan_hash": h, "submitted": [], "reconciled": {}, "batches": []}
     if os.path.exists(ckpt_path):
         ckpt = json.load(open(ckpt_path))
-    # fee-bump escalation for stuck submissions (drill B1 finding):
-    # a queued under-priced tx is replaced at the same sequence with a
-    # higher fee, inside the chunk's band and the plan's worst case.
-    # H-01.1: the bump REPLACES the stuck tx's obligation inside the
-    # ONE cumulative SpendLedger — the budget check runs against
-    # validated + obligated, never against a zeroed counter.
+    # H-04: the wallet-wide submission journal is opened (and any
+    # pre-journal checkpoints migrated into it) before anything is
+    # signed. H-01.1: ONE cumulative SpendLedger per run — validated
+    # spend plus journal obligations; a fee-bump REPLACES the stuck
+    # entry's obligation inside it, never a zeroed counter.
     ledger = SpendLedger(plan["worst_case_total_drops"])
-    def _escalate(s):
-        ci = s["chunk"]
-        cap_i = band["per_chunk_max_fees"][ci]
-        if s["fee"] >= cap_i:
-            return None
-        from xrpl.models.transactions import AccountSet, Memo
-        from xrpl.transaction import sign, submit
-        from xrpl.utils import str_to_hex
-        fee = s["fee"]
-        while True:
-            fee2 = min(cap_i, max(fee * 2, fee + 5))
-            if fee2 <= fee:
-                return None
-            ledger.assert_can_sign(fee2, chunk=ci, extra=-int(s["fee"]))
-            lls2 = server_info(c)["validated_ledger"]["seq"] + LEDGER_WINDOW
-            kw = {"account": plan["wallet"], "sequence": s["seq"],
-                  "fee": str(fee2), "last_ledger_sequence": lls2,
-                  "memos": [Memo(memo_type=str_to_hex("M1"),
-                                 memo_data=payloads[ci].hex().upper())]}
-            if net["network_id"]:
-                kw["network_id"] = net["network_id"]
-            r = submit(sign(AccountSet(**kw), wallet), c).result
-            eng = r.get("engine_result")
-            if eng == "telINSUF_FEE_P":
-                fee = fee2
-                continue
-            if eng in ("tesSUCCESS", "terQUEUED", "terPRE_SEQ"):
-                new_entry = {"hash": r.get("tx_json", {}).get("hash"),
-                             "chunk": ci, "fee": fee2, "seq": s["seq"],
-                             "lls": lls2, "escalated": True}
-                if not new_entry["hash"]:
-                    return None
-                ckpt["submitted"].append(new_entry)
-                _save_ckpt(ckpt_path, ckpt)
-                audit("fee_bump_replacement", plan_hash=h, chunk=ci,
-                      old_fee=s["fee"], new_fee=fee2)
-                return new_entry
-            return None   # tef/other: the original's reconcile decides
+    journal = Journal(plan["network"])
+    journal.migrate_ckpts()
 
-    def _outstanding_fees():
-        rec = ckpt.get("reconciled", {})
-        return {s["hash"]: int(s["fee"]) for s in ckpt.get("submitted", [])
-                if s["hash"] not in rec}
+    def _outstanding():
+        return {e["id"]: int(e["fee"]) for e in journal.unresolved(h)}
 
     try:
         purity = check_wallet_purity(c, plan["wallet"], net["mainnet"])
@@ -1073,16 +1382,31 @@ def execute_plan(h, max_batches=None):
         check_history_coverage(c, plan["created_ledger_seq"])
         landed, spent_actual, conflicts = _analyze(entries, plan, payloads)
         scan_hashes = {_entry_hash(e) for e in entries}
-        ledger.reset(spent_actual, _outstanding_fees())
-        _reconcile_outstanding(c, ckpt, ckpt_path, wait=False,
-                               escalate=_escalate, address=plan["wallet"],
-                               ledger=ledger, counted_hashes=scan_hashes)
+        # H-04: resolve this plan's journal entries against THIS
+        # scan first (their validated fees are already inside
+        # spent_actual — never counted twice), then the wallet-wide
+        # gate: no OTHER plan's unresolved entry may stand when this
+        # plan opens.
+        by_hash, by_seq = _history_maps(entries)
+        acct_seq, cur_seq, cov_lo = _network_picture(c, plan["wallet"])
+        for e in journal.unresolved(h):
+            state, fee, result, found = _resolve_entry(
+                c, e, by_hash, by_seq, acct_seq, cur_seq, cov_lo)
+            if state != "pending":
+                journal.mark(e, state="reconciled", result=result,
+                             fee_actual=fee if state == "validated" else 0,
+                             hash=found or e.get("hash"))
+        ledger.reset(spent_actual, _outstanding())
+        _reconcile_wallet_wide(c, journal, h, plan["wallet"])
+        _reconcile_journal(c, journal, ledger, plan, h, payloads, band,
+                           wallet, wait=False,
+                           counted_hashes=scan_hashes)
         # reconciliation may have landed chunks (fee-bump replacements):
         # rescan and reset the figure from ground truth, atomically
         entries = scan_history(c, plan["wallet"])
         landed, spent_actual, conflicts = _analyze(entries, plan, payloads)
         scan_hashes = {_entry_hash(e) for e in entries}
-        ledger.reset(spent_actual, _outstanding_fees())
+        ledger.reset(spent_actual, _outstanding())
         if conflicts:
             audit("chunk_conflicts_ignored", plan_hash=h, indices=conflicts[:20])
         missing = [i for i in range(plan["total_chunks"]) if i not in landed]
@@ -1125,6 +1449,17 @@ def execute_plan(h, max_batches=None):
             if band["band_max_drops"] > int(policy["fee_cap_drops"][fam]):
                 raise Halt("policy per-tx fee cap changed mid-run below the "
                            "plan's band max — halting at batch boundary")
+            # H-04: the mid-run rechecks also cover the plan TOTAL
+            # cap and the max file size, not only the per-tx cap
+            if plan["worst_case_total_drops"] > int(
+                    Decimal(str(policy["plan_total_cap"][asset])) * 1_000_000):
+                raise Halt("policy plan_total_cap changed mid-run below "
+                           "the plan's worst-case total — halting at "
+                           "batch boundary")
+            if plan["size_bytes"] > int(policy["max_file_bytes"]):
+                raise Halt("policy max_file_bytes changed mid-run below "
+                           "the plan's file size — halting at batch "
+                           "boundary")
             info = _account_info(c, plan["wallet"])
             balance = int(info["Balance"])
             reserve = reserve_drops(c, plan["wallet"])
@@ -1135,19 +1470,21 @@ def execute_plan(h, max_batches=None):
                            f"{remaining_worst} — fund the wallet")
             batch = missing[:BATCH_SIZE]
             seq0 = int(info["Sequence"])
-            lls = server_info(c)["validated_ledger"]["seq"] + LEDGER_WINDOW
-            results = _submit_batch(c, wallet, plan, batch, payloads, band,
-                                    seq0, lls, ledger, ckpt, ckpt_path)
+            cur_seq = server_info(c)["validated_ledger"]["seq"]
+            lls = cur_seq + LEDGER_WINDOW
+            results = _submit_batch(c, wallet, plan, h, batch, payloads,
+                                    band, seq0, lls, ledger, journal,
+                                    cur_seq)
             _save_ckpt(ckpt_path, ckpt)
-            _reconcile_outstanding(c, ckpt, ckpt_path, wait=True,
-                                    escalate=_escalate, address=plan["wallet"],
-                                    ledger=ledger, counted_hashes=scan_hashes)
+            _reconcile_journal(c, journal, ledger, plan, h, payloads,
+                               band, wallet, wait=True,
+                               counted_hashes=scan_hashes)
             batches_done += 1
             rounds += 1
             entries = scan_history(c, plan["wallet"])
             new_landed, spent_actual, _cf = _analyze(entries, plan, payloads)
             scan_hashes = {_entry_hash(e) for e in entries}
-            ledger.reset(spent_actual, _outstanding_fees())
+            ledger.reset(spent_actual, _outstanding())
             progress = len(new_landed) - len(landed)
             landed = new_landed
             missing = [i for i in range(plan["total_chunks"]) if i not in landed]
@@ -1179,121 +1516,23 @@ def execute_plan(h, max_batches=None):
 
 RECONCILE_GRACE_S = 30     # poll a pending tx this long before escalating
 
-def _reconcile_outstanding(c, ckpt, ckpt_path, wait, escalate=None,
-                           address=None, ledger=None, counted_hashes=()):
-    """Reconcile every submitted-but-unreconciled tx BY HASH (§3).
-
-    A pending tx whose fee can still rise within its band is escalated
-    by fee-bump REPLACEMENT (same sequence, higher fee) — live drill
-    B1 showed rippled QUEUES an under-priced tx (terQUEUED) instead of
-    rejecting it, leaving it stuck below the fee basis until its
-    LastLedgerSequence; replacement is the remedy. `escalate(s)` must
-    append the replacement to ckpt['submitted'] and return the new
-    entry, or return None when no band headroom remains.
-
-    H-01.1: every state transition updates the SpendLedger in the
-    same step — validated fees move from obligated to validated
-    atomically (note_validated), expiries release their obligation,
-    and a fee-bump supersedes the old obligation with the new one.
-    `counted_hashes` are the tx hashes present in the history scan
-    that established the ledger, so their fees are never counted
-    twice.
-
-    Anything still unresolved after that blocks new signing until it
-    validates or expires."""
-    deadline = time.time() + (RECONCILE_TIMEOUT_S if wait else 6)
-    grace = RECONCILE_GRACE_S if wait else 0
-    first_seen = {}
-    bumped = set()          # hashes already fee-bumped in THIS call
-    while True:
-        pending = [s for s in ckpt.get("submitted", [])
-                   if s["hash"] not in ckpt.get("reconciled", {})]
-        if not pending:
-            _save_ckpt(ckpt_path, ckpt)
-            return
-        acct_seq = None
-        if address is not None:
-            try:
-                acct_seq = int(_account_info(c, address)["Sequence"])
-            except Exception:
-                acct_seq = None
-        acted = False
-        for s in pending:
-            out = reconcile_tx(c, s["hash"], lls_hint=s.get("lls"))
-            if out["state"] != "validated" and acct_seq is not None \
-                    and s.get("seq") is not None and s["seq"] < acct_seq:
-                # the sequence was consumed by another tx — this hash
-                # can never validate (e.g. a fee-bump race)
-                out = {"state": "expired", "result": "sequence_consumed",
-                       "fee_drops": 0}
-            if out["state"] == "validated":
-                ckpt["reconciled"][s["hash"]] = {
-                    "result": out["result"], "fee_drops": out["fee_drops"],
-                    "chunk": s["chunk"]}
-                if ledger is not None:
-                    ledger.note_validated(
-                        s["hash"], out["fee_drops"],
-                        already_counted=s["hash"] in counted_hashes)
-                acted = True
-                continue
-            if out["state"] == "expired":
-                ckpt["reconciled"][s["hash"]] = {
-                    "result": out.get("result") or "expired_unvalidated",
-                    "fee_drops": 0,
-                    "chunk": s["chunk"]}
-                if ledger is not None:
-                    ledger.release(s["hash"])
-                acted = True
-                continue
-            # still pending
-            first_seen.setdefault(s["hash"], time.time())
-            if escalate is not None and s["hash"] not in bumped \
-                    and time.time() - first_seen[s["hash"]] >= grace:
-                bumped.add(s["hash"])
-                new_entry = escalate(s)
-                if new_entry:
-                    ckpt["reconciled"][s["hash"]] = {
-                        "result": "superseded_by_fee_bump", "fee_drops": 0,
-                        "chunk": s["chunk"]}
-                    if ledger is not None:
-                        ledger.supersede(s["hash"], new_entry["hash"],
-                                         new_entry["fee"])
-                    acted = True
-        if acted:
-            _save_ckpt(ckpt_path, ckpt)
-            continue
-        if time.time() > deadline:
-            _save_ckpt(ckpt_path, ckpt)
-            s = pending[0]
-            raise Halt(f"unresolved submission {s['hash']} (chunk "
-                       f"{s['chunk']}) blocks new signing until it "
-                       f"validates or expires by LastLedgerSequence — "
-                       f"re-run to reconcile")
-        time.sleep(2)
-
-def _submit_batch(c, wallet, plan, batch, payloads, band, seq0, lls,
-                  ledger, ckpt, ckpt_path):
+def _submit_batch(c, wallet, plan, plan_hash, batch, payloads, band,
+                  seq0, lls, ledger, journal, cur_seq):
     """Sign a batch with contiguous sequences, submit in parallel.
 
     H-01/H-01.1: before EVERY signature, the SpendLedger asserts the
     tx fee is within its band max AND committed (validated +
     obligated) + fees signed earlier in this batch + this fee <= the
-    approved worst-case total. On telINSUF_FEE_P, escalate that tx
-    within its band (doubling); needing more than the band max halts
-    the run — a fee increase beyond the band requires a fresh plan."""
-    from xrpl.models.transactions import AccountSet, Memo
-    from xrpl.transaction import sign, submit
-    from xrpl.utils import str_to_hex
-    net = NETWORKS[plan["network"]]
+    approved worst-case total.
 
-    def build(ci, fee, seq):
-        kw = {"account": plan["wallet"], "sequence": seq, "fee": str(fee),
-              "last_ledger_sequence": lls,
-              "memos": [Memo(memo_type=str_to_hex("M1"),
-                             memo_data=payloads[ci].hex().upper())]}
-        if net["network_id"]:
-            kw["network_id"] = net["network_id"]
-        return sign(AccountSet(**kw), wallet)
+    H-04: every signed tx is journaled (locally computed hash,
+    sequence, fee, LastLedgerSequence) BEFORE any submission leaves
+    the machine; a crash after this point leaves a record the next
+    run must resolve before signing. On telINSUF_FEE_P, escalate
+    that tx within its band (doubling, journaled the same way);
+    needing more than the band max halts the run — a fee increase
+    beyond the band requires a fresh plan."""
+    from xrpl.transaction import submit
 
     # ---- sign sequentially in the main thread; the ledger asserts
     # the budget per signature. `batch_signed` tracks everything
@@ -1309,25 +1548,52 @@ def _submit_batch(c, wallet, plan, batch, payloads, band, seq0, lls,
         if fee > cap_i:
             raise Halt(f"chunk {ci}: base fee {fee} exceeds its band max {cap_i}")
         ledger.assert_can_sign(fee, chunk=ci, extra=batch_signed)
-        signed.append((ci, fee, build(ci, fee, seq0 + k)))
+        signed.append((ci, fee, _build_chunk_tx(wallet, plan,
+                                                 payloads[ci], fee,
+                                                 seq0 + k, lls)))
         batch_signed += fee
+    # ---- journal EVERY signed tx before ANY submission (H-04).
+    # From here the ledger's obligation set carries the batch's fees
+    # exactly once, so the signing-loop accumulator is retired —
+    # only definitively REJECTED attempt fees (released from the
+    # ledger, never charged) are still tracked locally below, as
+    # conservative pressure on later escalation asserts.
+    entries = []
+    for k, (ci, fee, stx) in enumerate(signed):
+        entries.append(journal.add({
+            "plan_hash": plan_hash, "chunk": ci, "seq": seq0 + k,
+            "fee": fee, "lls": lls, "ledger_seq_at_submit": cur_seq,
+            "local_hash": _local_tx_hash(stx), "hash": None,
+            "supersedes": None}))
+        ledger.obligate(entries[-1]["id"], fee)
+    batch_signed = 0
     # ---- submit in parallel
     results = [None] * len(batch)
     def work(k):
         ci, fee, stx = signed[k]
+        entry = entries[k]
         r = submit(stx, c).result
         eng = r.get("engine_result")
         tx_hash = r.get("tx_json", {}).get("hash")
+        if tx_hash:
+            journal.mark(entry, hash=tx_hash)
         if eng == "telINSUF_FEE_P":
+            journal.mark(entry, state="reconciled",
+                         result="telINSUF_FEE_P", fee_actual=0)
+            ledger.release(entry["id"])
             results[k] = {"chunk": ci, "fee": fee, "engine_result": eng,
-                          "hash": None, "needs_escalation": True}
+                          "hash": None, "needs_escalation": True,
+                          "entry": entry}
         elif eng in ("tesSUCCESS", "terQUEUED", "terPRE_SEQ"):
             results[k] = {"chunk": ci, "fee": fee, "engine_result": eng,
-                          "hash": tx_hash}
+                          "hash": tx_hash, "entry": entry}
         else:
+            journal.mark(entry, state="reconciled",
+                         result=f"submit_failed:{eng}", fee_actual=0)
+            ledger.release(entry["id"])
             results[k] = {"chunk": ci, "fee": fee, "engine_result": eng,
-                          "hash": None, "submit_failed": True}
-    threads = []
+                          "hash": None, "submit_failed": True,
+                          "entry": entry}
     sem = threading.Semaphore(WORKERS)
     def guarded(k):
         with sem:
@@ -1336,18 +1602,15 @@ def _submit_batch(c, wallet, plan, batch, payloads, band, seq0, lls,
             except Exception as e:
                 results[k] = {"chunk": batch[k], "fee": signed[k][1],
                               "engine_result": f"EXCEPTION:{str(e)[:100]}",
-                              "hash": None, "submit_failed": True}
-    threads = [threading.Thread(target=guarded, args=(k,)) for k in range(len(batch))]
+                              "hash": None, "submit_failed": True,
+                              "entry": entries[k]}
+    threads = [threading.Thread(target=guarded, args=(k,))
+               for k in range(len(batch))]
     for t in threads: t.start()
     for t in threads: t.join()
-    # ---- record accepted submissions in the checkpoint immediately
-    for k, r in enumerate(results):
-        if r.get("hash"):
-            ckpt["submitted"].append({"hash": r["hash"], "chunk": r["chunk"],
-                                      "fee": r["fee"], "seq": seq0 + k,
-                                      "lls": lls})
-    _save_ckpt(ckpt_path, ckpt)
     # ---- escalate telINSUF_FEE_P within the band, sequentially
+    rejected_fees = sum(r["fee"] for r in results
+                         if r and r.get("needs_escalation"))
     seq_by_chunk = {ci: seq0 + k for k, ci in enumerate(batch)}
     for k, r in enumerate(results):
         if not r.get("needs_escalation"):
@@ -1362,25 +1625,32 @@ def _submit_batch(c, wallet, plan, batch, payloads, band, seq0, lls,
                            f"band max {cap_i} drops (base {band['per_chunk_base_fees'][ci]} "
                            f"already rejected) — a fee increase beyond the "
                            f"approved band requires a fresh plan")
-            ledger.assert_can_sign(fee2, chunk=ci, extra=batch_signed)
-            stx = build(ci, fee2, seq_by_chunk[ci])
-            batch_signed += fee2
-            r2 = submit(stx, c).result
-            eng2 = r2.get("engine_result")
+            ledger.assert_can_sign(fee2, chunk=ci, extra=rejected_fees)
+            stx = _build_chunk_tx(wallet, plan, payloads[ci], fee2,
+                                  seq_by_chunk[ci], lls)
+            entry2, eng2 = _journal_submit_tx(
+                c, journal, plan_hash, ci, stx, fee2,
+                seq_by_chunk[ci], lls, cur_seq)
+            ledger.obligate(entry2["id"], fee2)
             if eng2 == "telINSUF_FEE_P":
+                journal.mark(entry2, state="reconciled",
+                             result="telINSUF_FEE_P", fee_actual=0)
+                ledger.release(entry2["id"])
+                rejected_fees += fee2
                 fee = fee2
                 continue
             if eng2 in ("tesSUCCESS", "terQUEUED", "terPRE_SEQ"):
-                tx_hash = r2.get("tx_json", {}).get("hash")
-                ckpt["submitted"].append({"hash": tx_hash, "chunk": ci,
-                                          "fee": fee2,
-                                          "seq": seq_by_chunk[ci], "lls": lls})
-                _save_ckpt(ckpt_path, ckpt)
-                results[k] = {"chunk": ci, "fee": fee2, "engine_result": eng2,
-                              "hash": tx_hash, "escalated": True}
+                results[k] = {"chunk": ci, "fee": fee2,
+                              "engine_result": eng2,
+                              "hash": entry2.get("hash"),
+                              "escalated": True, "entry": entry2}
                 break
+            journal.mark(entry2, state="reconciled",
+                         result=f"submit_failed:{eng2}", fee_actual=0)
+            ledger.release(entry2["id"])
             results[k] = {"chunk": ci, "fee": fee2, "engine_result": eng2,
-                          "hash": None, "submit_failed": True}
+                          "hash": None, "submit_failed": True,
+                          "entry": entry2}
             break
     return results
 

@@ -55,28 +55,28 @@ class TestCaps(_Base):
         self.policy["max_file_bytes"] = 100
         path = self._tmpfile(os.urandom(101))
         with self.assertRaises(core.Halt):
-            core.build_plan(path, "xrpl-testnet", self.policy)
+            core.build_plan(path, "xrpl-testnet", self.policy, created_ledger_seq=500)
 
     def test_fee_cap_below_schedule_refused(self):
         self.policy["fee_cap_drops"]["xahau"] = 100   # schedule needs ~3684
         path = self._tmpfile(os.urandom(5000))
         with self.assertRaises(core.Halt):
-            core.build_plan(path, "xahau-testnet", self.policy)
+            core.build_plan(path, "xahau-testnet", self.policy, created_ledger_seq=500)
 
     def test_plan_total_cap_refused(self):
         self.policy["plan_total_cap"]["XRP"] = "0.000001"  # 1 drop total
         path = self._tmpfile(os.urandom(5000))
         with self.assertRaises(core.Halt):
-            core.build_plan(path, "xrpl-testnet", self.policy)
+            core.build_plan(path, "xrpl-testnet", self.policy, created_ledger_seq=500)
 
     def test_mainnet_refused_while_locked(self):
         path = self._tmpfile(os.urandom(100))
         with self.assertRaises(core.Halt):
-            core.build_plan(path, "xrpl-mainnet", self.policy)
+            core.build_plan(path, "xrpl-mainnet", self.policy, created_ledger_seq=500)
 
     def test_good_plan_builds_and_verifies(self):
         path = self._tmpfile(os.urandom(5000))
-        env = core.build_plan(path, "xrpl-testnet", self.policy)
+        env = core.build_plan(path, "xrpl-testnet", self.policy, created_ledger_seq=500)
         self.assertEqual(env["plan_hash"], core.plan_hash(env["plan"]))
         loaded = core.load_plan(env["plan_hash"])
         self.assertEqual(loaded["plan"]["total_chunks"], env["plan"]["total_chunks"])
