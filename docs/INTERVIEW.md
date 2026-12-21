@@ -110,3 +110,19 @@ a gate.
    Same pattern as his master-key custody. Loss of both = fresh
    install with a new key (annoying, not catastrophic — the policy
    key is not the wallet).
+4. **Mainnet float — 5 XRP (Mike, 2026-12-21).** The dedicated
+   XRPL-mainnet inscription wallet is funded with 5 XRP at the
+   ceremony: activation + reserve + both inscriptions' fees
+   (~0.0015 XRP) + cushion. Top-ups happen per plan later; the
+   wallet never holds more than the job needs.
+
+## Release interview status: CLOSED 2026-12-21 — all four ruled.
+
+Sequence from here (gates in order): v0.2.1 build lands → Alfred
+verifies receipts → re-audit courier to SOL → SOL CLEAR → Mike's
+policy-key ceremony (key generated, stored per Ruling 3, policy
+signed) → mainnet wallet created + funded 5 XRP on Mike's word →
+testnet rehearsal of the exact two plans → per-plan approvals →
+SKILL.md inscription → bundle inscription → fetch + verify both
+from mainnet → repo flips public + v0.2.1 tagged. Announcement copy
+is a separate, later decision.
