@@ -1274,7 +1274,7 @@ def _analyze(entries, plan, payloads):
     spent = validated_fees_for_model(entries, plan["wallet"], model_id)
     return landed, spent, slot.get("conflicts", [])
 
-def execute_plan(h, max_batches=None):
+def execute_plan(h, max_batches=None, batch_size=None):
     """Run (or resume) an approved plan. Returns a result dict.
     max_batches: stop cleanly after N reconciled batches (drills)."""
     env = load_plan_checked(h)
@@ -1468,7 +1468,7 @@ def execute_plan(h, max_batches=None):
                 raise Halt(f"balance {balance} − live reserve {reserve} cannot "
                            f"cover the remaining worst-case fees "
                            f"{remaining_worst} — fund the wallet")
-            batch = missing[:BATCH_SIZE]
+            batch = missing[:(batch_size or BATCH_SIZE)]
             seq0 = int(info["Sequence"])
             cur_seq = server_info(c)["validated_ledger"]["seq"]
             lls = cur_seq + LEDGER_WINDOW

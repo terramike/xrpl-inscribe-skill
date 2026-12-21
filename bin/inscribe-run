@@ -168,7 +168,7 @@ def cmd_read_only(_args):
 
 def cmd_run(args):
     try:
-        result = core.execute_plan(args.plan_hash, max_batches=args.max_batches)
+        result = core.execute_plan(args.plan_hash, max_batches=args.max_batches, batch_size=getattr(args, 'batch_size', None))
     except core.Halt as e:
         print(f"RUN HALTED: {e}")
         return 1
@@ -198,6 +198,7 @@ def main():
     for name in ("run", "resume"):
         p = sub.add_parser(name); p.set_defaults(fn=cmd_run)
         p.add_argument("plan_hash")
+        p.add_argument("--batch-size", type=int, default=None, help="chunks per submission batch (default 50)")
         p.add_argument("--max-batches", type=int, default=None,
                        help="stop cleanly after N reconciled batches (drills)")
     args = ap.parse_args()
