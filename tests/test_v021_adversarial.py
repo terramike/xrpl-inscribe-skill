@@ -34,6 +34,8 @@ class FakeClient:
         self.complete_ledgers = "1-999999999"
         self.ledger_seq = 1000
         self.fee_threshold = 0       # submits below this get telINSUF_FEE_P
+        self.queue_mode = False      # ...or terQUEUED-and-stuck (drill B1)
+        self.stuck = {}              # (account, seq) -> hash of queued tx
         self.submit_calls = 0
         self.submitted_fees = []
         self.on_submit = None        # hook(client) after each accepted submit
@@ -76,6 +78,12 @@ def fake_submit(stx, client):
     h = hashlib.sha256(json.dumps(d, sort_keys=True, default=str)
                        .encode()).hexdigest().upper()
     if fee < client.fee_threshold:
+        if client.queue_mode:
+            # rippled's queue: accepted, held below the fee basis, and
+            # never applied at this fee (live drill B1 behavior)
+            client.stuck[(stx.account, int(stx.sequence))] = h
+            return _Resp({"engine_result": "terQUEUED",
+                          "tx_json": {"hash": h}})
         return _Resp({"engine_result": "telINSUF_FEE_P",
                       "tx_json": {"hash": h}})
     client.outcomes[h] = {"result": "tesSUCCESS", "fee": fee}
@@ -162,6 +170,20 @@ class TestH01FeeBand(ExecutorBase):
             core.execute_plan(env["plan_hash"])
         self.assertEqual(self.fake.submit_calls, 0)     # zero submissions
         self.assertEqual(self.fake.outcomes, {})
+
+    def test_H01_queued_low_fee_replaced_within_band(self):
+        # live drill B1: rippled QUEUES an under-priced tx instead of
+        # rejecting it; the executor must fee-bump REPLACE it at the
+        # same sequence, inside the band, and complete
+        self.fake.queue_mode = True
+        self.fake.fee_threshold = 20
+        env, _ = self._plan(os.urandom(3000))       # 5 chunks, band 12..48
+        with mock.patch.object(core, "RECONCILE_GRACE_S", 0):
+            res = core.execute_plan(env["plan_hash"])
+        self.assertEqual(res["status"], "complete")
+        self.assertTrue(all(f <= 48 for f in self.fake.submitted_fees))
+        self.assertIn(24, self.fake.submitted_fees)     # bumped 12 -> 24
+        self.assertEqual(res["fees_spent_actual_drops"], 5 * 24)
 
     def test_H01_requirement_above_band_halts(self):
         # network demands >= 100; band max is 48 -> halt, nothing lands
@@ -343,8 +365,10 @@ class TestExecutionIntegrity(ExecutorBase):
 
     def test_unresolved_submission_blocks_resume(self):
         env, _ = self._plan(os.urandom(1000))
+        # the stuck tx already sits AT its band max (48) — no escalation
+        # headroom remains, so it must block rather than be replaced
         ckpt = {"plan_hash": env["plan_hash"],
-                "submitted": [{"hash": "AB" * 32, "chunk": 0, "fee": 12,
+                "submitted": [{"hash": "AB" * 32, "chunk": 0, "fee": 48,
                                "seq": 0, "lls": 10 ** 9}],
                 "reconciled": {}, "batches": []}
         with open(core._path("runs", env["plan_hash"] + ".json"), "w") as f:

@@ -946,13 +946,60 @@ def execute_plan(h, max_batches=None):
     ckpt = {"plan_hash": h, "submitted": [], "reconciled": {}, "batches": []}
     if os.path.exists(ckpt_path):
         ckpt = json.load(open(ckpt_path))
+    # fee-bump escalation for stuck submissions (drill B1 finding):
+    # a queued under-priced tx is replaced at the same sequence with a
+    # higher fee, inside the chunk's band and the plan's worst case
+    _spent_cell = {"actual": 0}
+    def _escalate(s):
+        ci = s["chunk"]
+        cap_i = band["per_chunk_max_fees"][ci]
+        if s["fee"] >= cap_i:
+            return False
+        from xrpl.models.transactions import AccountSet, Memo
+        from xrpl.transaction import sign, submit
+        from xrpl.utils import str_to_hex
+        fee = s["fee"]
+        while True:
+            fee2 = min(cap_i, max(fee * 2, fee + 5))
+            if fee2 <= fee:
+                return False
+            committed = _spent_cell["actual"] + _inflight_fees(ckpt)
+            if committed + fee2 > plan["worst_case_total_drops"]:
+                raise Halt(f"fee-bump for chunk {ci} to {fee2} drops would "
+                           f"exceed the approved worst-case total "
+                           f"{plan['worst_case_total_drops']} — halting "
+                           f"before signature")
+            lls2 = server_info(c)["validated_ledger"]["seq"] + LEDGER_WINDOW
+            kw = {"account": plan["wallet"], "sequence": s["seq"],
+                  "fee": str(fee2), "last_ledger_sequence": lls2,
+                  "memos": [Memo(memo_type=str_to_hex("M1"),
+                                 memo_data=payloads[ci].hex().upper())]}
+            if net["network_id"]:
+                kw["network_id"] = net["network_id"]
+            r = submit(sign(AccountSet(**kw), wallet), c).result
+            eng = r.get("engine_result")
+            if eng == "telINSUF_FEE_P":
+                fee = fee2
+                continue
+            if eng in ("tesSUCCESS", "terQUEUED", "terPRE_SEQ"):
+                ckpt["submitted"].append(
+                    {"hash": r.get("tx_json", {}).get("hash"), "chunk": ci,
+                     "fee": fee2, "seq": s["seq"], "lls": lls2,
+                     "escalated": True})
+                _save_ckpt(ckpt_path, ckpt)
+                audit("fee_bump_replacement", plan_hash=h, chunk=ci,
+                      old_fee=s["fee"], new_fee=fee2)
+                return True
+            return False   # tef/other: the original's reconcile decides
     try:
         purity = check_wallet_purity(c, plan["wallet"], net["mainnet"])
         # reconcile anything a previous process left outstanding (§3)
-        _reconcile_outstanding(c, ckpt, ckpt_path, wait=False)
+        _reconcile_outstanding(c, ckpt, ckpt_path, wait=False,
+                               escalate=_escalate, address=plan["wallet"])
         check_history_coverage(c, plan["created_ledger_seq"])
         entries = scan_history(c, plan["wallet"])
         landed, spent_actual, conflicts = _analyze(entries, plan, payloads)
+        _spent_cell["actual"] = spent_actual
         if conflicts:
             audit("chunk_conflicts_ignored", plan_hash=h, indices=conflicts[:20])
         missing = [i for i in range(plan["total_chunks"]) if i not in landed]
@@ -1010,11 +1057,13 @@ def execute_plan(h, max_batches=None):
             results = _submit_batch(c, wallet, plan, batch, payloads, band,
                                     seq0, lls, committed, ckpt, ckpt_path)
             _save_ckpt(ckpt_path, ckpt)
-            _reconcile_outstanding(c, ckpt, ckpt_path, wait=True)
+            _reconcile_outstanding(c, ckpt, ckpt_path, wait=True,
+                                    escalate=_escalate, address=plan["wallet"])
             batches_done += 1
             rounds += 1
             entries = scan_history(c, plan["wallet"])
             new_landed, spent_actual, _cf = _analyze(entries, plan, payloads)
+            _spent_cell["actual"] = spent_actual
             progress = len(new_landed) - len(landed)
             landed = new_landed
             missing = [i for i in range(plan["total_chunks"]) if i not in landed]
@@ -1049,36 +1098,81 @@ def _inflight_fees(ckpt):
     return sum(int(s["fee"]) for s in ckpt.get("submitted", [])
                if s["hash"] not in rec)
 
-def _reconcile_outstanding(c, ckpt, ckpt_path, wait):
+RECONCILE_GRACE_S = 30     # poll a pending tx this long before escalating
+
+def _reconcile_outstanding(c, ckpt, ckpt_path, wait, escalate=None,
+                           address=None):
     """Reconcile every submitted-but-unreconciled tx BY HASH (§3).
-    Unresolved submissions block new signing until they validate or
-    expire by LastLedgerSequence."""
-    pending = [s for s in ckpt.get("submitted", [])
-               if s["hash"] not in ckpt.get("reconciled", {})]
-    if not pending:
-        return
+
+    A pending tx whose fee can still rise within its band is escalated
+    by fee-bump REPLACEMENT (same sequence, higher fee) — live drill
+    B1 showed rippled QUEUES an under-priced tx (terQUEUED) instead of
+    rejecting it, leaving it stuck below the fee basis until its
+    LastLedgerSequence; replacement is the remedy. `escalate(s)` must
+    append the replacement to ckpt['submitted'] and return True, or
+    return False when no band headroom remains.
+
+    Anything still unresolved after that blocks new signing until it
+    validates or expires."""
     deadline = time.time() + (RECONCILE_TIMEOUT_S if wait else 6)
-    for s in pending:
-        while True:
+    grace = RECONCILE_GRACE_S if wait else 0
+    first_seen = {}
+    bumped = set()          # hashes already fee-bumped in THIS call
+    while True:
+        pending = [s for s in ckpt.get("submitted", [])
+                   if s["hash"] not in ckpt.get("reconciled", {})]
+        if not pending:
+            _save_ckpt(ckpt_path, ckpt)
+            return
+        acct_seq = None
+        if address is not None:
+            try:
+                acct_seq = int(_account_info(c, address)["Sequence"])
+            except Exception:
+                acct_seq = None
+        acted = False
+        for s in pending:
             out = reconcile_tx(c, s["hash"], lls_hint=s.get("lls"))
+            if out["state"] != "validated" and acct_seq is not None \
+                    and s.get("seq") is not None and s["seq"] < acct_seq:
+                # the sequence was consumed by another tx — this hash
+                # can never validate (e.g. a fee-bump race)
+                out = {"state": "expired", "result": "sequence_consumed",
+                       "fee_drops": 0}
             if out["state"] == "validated":
                 ckpt["reconciled"][s["hash"]] = {
                     "result": out["result"], "fee_drops": out["fee_drops"],
                     "chunk": s["chunk"]}
-                break
+                acted = True
+                continue
             if out["state"] == "expired":
                 ckpt["reconciled"][s["hash"]] = {
-                    "result": "expired_unvalidated", "fee_drops": 0,
+                    "result": out.get("result") or "expired_unvalidated",
+                    "fee_drops": 0,
                     "chunk": s["chunk"]}
-                break
-            if time.time() > deadline:
-                _save_ckpt(ckpt_path, ckpt)
-                raise Halt(f"unresolved submission {s['hash']} (chunk "
-                           f"{s['chunk']}) blocks new signing until it "
-                           f"validates or expires by LastLedgerSequence — "
-                           f"re-run to reconcile")
-            time.sleep(2)
-    _save_ckpt(ckpt_path, ckpt)
+                acted = True
+                continue
+            # still pending
+            first_seen.setdefault(s["hash"], time.time())
+            if escalate is not None and s["hash"] not in bumped \
+                    and time.time() - first_seen[s["hash"]] >= grace:
+                bumped.add(s["hash"])
+                if escalate(s):
+                    ckpt["reconciled"][s["hash"]] = {
+                        "result": "superseded_by_fee_bump", "fee_drops": 0,
+                        "chunk": s["chunk"]}
+                    acted = True
+        if acted:
+            _save_ckpt(ckpt_path, ckpt)
+            continue
+        if time.time() > deadline:
+            _save_ckpt(ckpt_path, ckpt)
+            s = pending[0]
+            raise Halt(f"unresolved submission {s['hash']} (chunk "
+                       f"{s['chunk']}) blocks new signing until it "
+                       f"validates or expires by LastLedgerSequence — "
+                       f"re-run to reconcile")
+        time.sleep(2)
 
 def _submit_batch(c, wallet, plan, batch, payloads, band, seq0, lls,
                   committed, ckpt, ckpt_path):
