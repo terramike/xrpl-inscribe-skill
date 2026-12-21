@@ -1,0 +1,17 @@
+plan eaedc7cd22a6de4e… network=xrpl-testnet landed=232 remaining=0 fees_spent_actual=2796 drops
+{
+  "plan_hash": "eaedc7cd22a6de4ec091d82b22448c24f15e490dcce4fa20eaf2fcd3f0b42827",
+  "status": "already_complete",
+  "chunks_total": 232,
+  "chunks_landed": 232,
+  "total_fee_drops": 2796,
+  "fees_spent_actual_drops": 2796,
+  "purity": {
+    "trustlines_total": 0,
+    "nonzero_trustlines": 0,
+    "nfts_held": 0,
+    "nft_check_error": null
+  },
+  "first_tx": null,
+  "last_tx": null
+}

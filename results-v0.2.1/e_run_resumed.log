@@ -1,0 +1,18 @@
+plan 4b6030e45d3a6c5c… network=xrpl-testnet landed=50 remaining=35 fees_spent_actual=600 drops
+batch reconciled: 35 submitted, 35 newly landed, spent_actual=1020 (landed 85/85)
+{
+  "plan_hash": "4b6030e45d3a6c5c593d4adaef766ed672194590735736fe25d311b2651c2b9a",
+  "status": "complete",
+  "chunks_total": 85,
+  "chunks_landed": 85,
+  "total_fee_drops": 1020,
+  "fees_spent_actual_drops": 1020,
+  "purity": {
+    "trustlines_total": 0,
+    "nonzero_trustlines": 0,
+    "nfts_held": 0,
+    "nft_check_error": null
+  },
+  "first_tx": "0770A7CDF9DC81BC65619395BA58D9726E61D24767DBA6A6270F3076704F0C5F",
+  "last_tx": "35B86AE597F8859068DEE868DBE1EC91435AE89F914A72A395DF5ABD06F800DB"
+}

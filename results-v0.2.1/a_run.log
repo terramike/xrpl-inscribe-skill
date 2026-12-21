@@ -1,0 +1,3 @@
+plan eaedc7cd22a6de4e… network=xrpl-testnet landed=231 remaining=1 fees_spent_actual=2784 drops
+batch reconciled: 1 submitted, 0 newly landed, spent_actual=2796 (landed 231/232)
+RUN HALTED: batch made no progress — halting; resume re-scans and retries what is actually missing

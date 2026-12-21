@@ -1,0 +1,2 @@
+plan 5e66ddaa6de4ae40… network=xrpl-testnet landed=0 remaining=7 fees_spent_actual=0 drops
+RUN HALTED: unresolved submission C23288C8B428E539A79E460E313F8F7CE8214AF1479A66E9F21CF66D7AE58BA6 (chunk 1) blocks new signing until it validates or expires by LastLedgerSequence — re-run to reconcile

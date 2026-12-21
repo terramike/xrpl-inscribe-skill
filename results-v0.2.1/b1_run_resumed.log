@@ -1,0 +1,17 @@
+plan 5e66ddaa6de4ae40… network=xrpl-testnet landed=7 remaining=0 fees_spent_actual=70 drops
+{
+  "plan_hash": "5e66ddaa6de4ae40b0c97837fe620870d33b6ed3080364a59a26f8e4d658be79",
+  "status": "already_complete",
+  "chunks_total": 7,
+  "chunks_landed": 7,
+  "total_fee_drops": 70,
+  "fees_spent_actual_drops": 70,
+  "purity": {
+    "trustlines_total": 0,
+    "nonzero_trustlines": 0,
+    "nfts_held": 0,
+    "nft_check_error": null
+  },
+  "first_tx": null,
+  "last_tx": null
+}

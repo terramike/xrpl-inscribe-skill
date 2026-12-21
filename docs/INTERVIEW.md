@@ -88,3 +88,16 @@ design forks:
    (Mike's production key is generated in a human ceremony at
    release time — the v0.2.1 build proves the mechanism with
    throwaway test keys in an isolated home.)
+
+## Release rulings — the self-inscription (Mike, 2026-12-21)
+
+Mike green-lit the release path: xrpl-inscribe's first mainnet act
+is to inscribe ITSELF. Gates still fire in order — v0.2.1 build,
+Alfred's receipt verification, SOL re-audit CLEAR, then public flip
++ ceremony — his green light pre-stages the path, it does not skip
+a gate.
+
+1. **Network — MAINNET, after a full testnet rehearsal of the exact
+   plan (Mike, 2026-12-21).** The rehearsal runs the identical plan
+   (same file, same chunking) on testnet first; only a clean
+   rehearsal proceeds to the mainnet ceremony.
