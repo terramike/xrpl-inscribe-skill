@@ -21,7 +21,12 @@ itself — autopilot; the agent handles inscription end to end.
 
 ## Open gaps (in interview order)
 
-2. Wallet custody — where the dedicated inscription wallet's seed lives.
+2. **Wallet custody — DEDICATED LOCAL WALLET (Mike, 2026-12-21).**
+   A fresh wallet created for inscription only; its seed lives in a
+   0600 file on the agent's machine (the core skill's autopilot
+   pattern). It holds inscription funds only — the blast radius is
+   whatever balance sits in it, so funding stays small. Not
+   vault-injected per run, not a fresh wallet per file.
 3. Caps — max file size, max total fee per plan, per-tx fee cap.
 4. Release scope — testnet-first vs a mainnet unlock ceremony.
 5. Failure / resume behavior for partial inscriptions.
