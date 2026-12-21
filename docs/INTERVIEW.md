@@ -101,3 +101,7 @@ a gate.
    plan (Mike, 2026-12-21).** The rehearsal runs the identical plan
    (same file, same chunking) on testnet first; only a clean
    rehearsal proceeds to the mainnet ceremony.
+2. **Payload — TWO INSCRIPTIONS (Mike, 2026-12-21).** First mainnet
+   act: SKILL.md alone (4,844 B, 6 chunks — the headline). Second:
+   the full release bundle (~112 KB, ~118 chunks — code, spec,
+   docs) so the tool is genuinely rebuildable from the ledger alone.

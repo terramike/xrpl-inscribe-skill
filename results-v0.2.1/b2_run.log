@@ -1,0 +1,1 @@
+RUN HALTED: fee band for chunk 0 is unusable: base 12 drops > band max 8 drops — halting pre-signature; a fresh plan with an adequate band is required

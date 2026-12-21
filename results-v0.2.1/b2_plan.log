@@ -1,0 +1,65 @@
+{
+  "format": "inscribe-plan/2",
+  "file": "drill_b2.bin",
+  "file_path": "/tmp/drill_b2.bin",
+  "file_sha256": "8ab25ea95e46bc5435144e7b920b1590bc541da308135b7562cac4e05b032067",
+  "plaintext_sha256": "8ab25ea95e46bc5435144e7b920b1590bc541da308135b7562cac4e05b032067",
+  "size_bytes": 5000,
+  "inscribed_size_bytes": 5000,
+  "encrypted": false,
+  "enc": null,
+  "description": "",
+  "network": "xrpl-testnet",
+  "wallet": "rLNoggBEDjSWZ7Br8LJnrfdjR6eArN5vZM",
+  "chunk_data_bytes": 954,
+  "total_chunks": 7,
+  "chunk_hashes": [
+    "22bdea8094ff8aa0540752ad16eb2a07652fe4f7beb1a86a0a71146665b3d8e0",
+    "9d4ee04a3ac1a9bb6db27ecb8f201d5a26e9dd517189cdeb356b9ec919f1c8bb",
+    "f08ab105e28befceeea3082a2271688be42439ab22b54697fbf77ed6e4462978",
+    "c11fba49024e382820be10dcdd242fe3fd623933898bd918a6a459e3fb0fd2b2",
+    "41b65163feca7cf3a233cf2eddb1ff3fad8532ef68632e69f75838e9be0f5802",
+    "40d88c94d6395f47c58998fc196fcb0f92316cc7d3e44a94500d202f7f7c08c3",
+    "6e8ee3a54be14abdce3e7acb314bb230875c14783b6ba40f5583009c8f622a8d"
+  ],
+  "manifest_sha256": "965909c51bb8939965c131f147a874a69d21a0c8fcd5aaaa82569b199dc7f2ad",
+  "inscription_id": "8ab25ea95e46bc5435144e7b920b1590bc541da308135b7562cac4e05b032067:965909c51bb8939965c131f147a874a69d21a0c8fcd5aaaa82569b199dc7f2ad",
+  "fee_band": {
+    "model": "flat",
+    "base_drops": 12,
+    "per_byte": null,
+    "base_override": 12,
+    "max_override": 8,
+    "cap_drops": 100,
+    "per_chunk_base_fees": [
+      12,
+      12,
+      12,
+      12,
+      12,
+      12,
+      12
+    ],
+    "per_chunk_max_fees": [
+      8,
+      8,
+      8,
+      8,
+      8,
+      8,
+      8
+    ],
+    "band_max_drops": 8,
+    "worst_case_total_drops": 56
+  },
+  "worst_case_total_drops": 56,
+  "created_ledger_seq": 679981,
+  "created_at": "2026-12-21T18:11:39+00:00"
+}
+
+fee band: base 12 drops/tx, max 8 drops/tx, worst-case total 56 drops (0.000056 XRP)
+inscription id: 8ab25ea95e46bc5435144e7b920b1590bc541da308135b7562cac4e05b032067:965909c51bb8939965c131f147a874a69d21a0c8fcd5aaaa82569b199dc7f2ad
+
+PLAN HASH: b5b318d86ae4ebc6e2c0747ea95ac814008d3a490f8b479a83cd0d2ff53ff3db
+Nothing was submitted. Approval is the human's word in chat; record it with:
+  inscribe-approve b5b318d86ae4ebc6e2c0747ea95ac814008d3a490f8b479a83cd0d2ff53ff3db
