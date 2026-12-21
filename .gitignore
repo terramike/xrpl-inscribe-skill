@@ -1,0 +1,8 @@
+__pycache__/
+.venv/
+wallet*.json
+*.seed
+chunks/
+data/
+*.npz
+!examples/*.md
