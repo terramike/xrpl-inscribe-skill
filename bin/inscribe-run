@@ -86,7 +86,12 @@ def _propose(args, lock=None):
     try:
         current, _info = core.effective_policy()
     except core.Halt as e:
-        print(f"REFUSED: {e}"); return 1
+        # A proposal is inert until Mike signs it, so basing one on the
+        # built-in defaults is safe — and it is the recovery path when
+        # the on-disk policy was tampered with (invalid signature).
+        print(f"note: current policy refused ({e}) — basing the proposal "
+              f"on the built-in defaults instead")
+        current = json.loads(json.dumps(core.DEFAULT_POLICY))
     new = json.loads(json.dumps(current))
     if lock:
         new["network_lock"] = lock
@@ -133,8 +138,8 @@ def cmd_live(args):
         return cmd_policy_install(args)
     try:
         current, _info = core.effective_policy()
-    except core.Halt as e:
-        print(f"REFUSED: {e}"); return 1
+    except core.Halt:
+        current = json.loads(json.dumps(core.DEFAULT_POLICY))
     if current["network_lock"] == "mainnet":
         print("network lock is already 'mainnet'.")
         return 0

@@ -40,7 +40,7 @@ class TestCaps(_Base):
             if not os.path.exists(p):
                 with open(p, "w") as f:
                     json.dump({"address": "rTestWalletAddressForUnitTestsOnly111",
-                               "seed": "sEdUnitTestSeedNotRealxxxxxxxxxx",
+                               "seed": "NOT-A-REAL-SEED-unit-tests-only",
                                "network": net,
                                "created_at": "2026-12-21T00:00:00+00:00"}, f)
                 os.chmod(p, 0o600)
