@@ -3,8 +3,14 @@
 Written 2026-12-21 from the SOL re-audit of v0.2.1
 (`docs/audits/SOL-REAUDIT-V021-2026-12-21.md`, verdict HOLD;
 architectures accepted, enforcement open) plus Mike's three
-v0.2.2 rulings (`docs/INTERVIEW.md`). Status: **spec — build
-authorized by Mike 2026-12-21 ("go on fixes").**
+v0.2.2 rulings (`docs/INTERVIEW.md`). Status: **IMPLEMENTED
+2026-12-21** (build authorized by Mike 2026-12-21, "go on
+fixes") — see the implementation record at the end of this file.
+Per Mike's release-model ruling, this hardened line is parked as
+a future edition; the public release is the simple edition
+(v0.2.1 + H-01.1 + H-04 cherry-picks). SOL's HOLDs stand on the
+record for the hardened claims until a clearance round closes
+them.
 
 ## Mike's rulings shaping this spec
 
@@ -166,3 +172,62 @@ Existing 53 tests stay green (updated where behavior changes).
   device, with the shipped page).
 - Any mainnet transaction. Real home lock stays testnet.
 - Re-audit submission is a separate step after this build.
+
+## Implementation record (2026-12-21)
+
+All items implemented; commits on main, in order: H-01.1
+cumulative ledger → H-04 journal → fail-closed RPC → XMDL/2
+consistency → trust-anchor package (page, ceremony, revisions,
+per-plan mainnet signatures) → docs/version → receipts.
+
+**Tests: 79/79 green** (`python -m unittest discover -s tests`) —
+the 53 v0.2.1 tests (updated where behavior changed) plus 26 new
+decisive tests covering SOL's seven re-audit scenarios, the trust
+anchor (wrong-fingerprint install, key-swap anchor refusal,
+replay-after-relock, revocation, clamp-to-last-authorized,
+expiry, mainnet plan-signature gate) and page↔executor Ed25519
+interop vectors extracted from the shipped page and run under
+node (keypair derivation, canonical JSON byte-equality, policy +
+plan-hash signatures both directions, SHA-256/512 vectors,
+tamper rejection).
+
+**Live re-proof (testnets only; receipts in `results-v0.2.2/`):**
+
+- *Resume near ceiling:* 228 drops of historical spend burned on
+  a plan's model_id (validated hash-corrupt chunk) + a stuck
+  journal entry at 12 drops against a 240-drop worst case → the
+  fee-bump to 24 **halted before signature, zero submissions**
+  (history size unchanged, entry left outstanding). After the
+  stuck sequence was consumed, a corrected plan (band max 96)
+  completed the same file at **288 drops actual** (228 historical
+  + 5×12); the wallet-wide gate resolved the stuck entry as
+  `sequence_consumed`; fetch **MATCH**.
+- *Policy drill v2* (isolated test home, page-generated throwaway
+  key, fingerprint `4a4b ebc8 … fcad 1eb4`): wrong-fingerprint
+  install refused; correct install OK; signed policy revision 1
+  installed from a page signature and a 3-chunk inscription ran
+  under it (fetch MATCH); tampered signed policy refused
+  (signature invalid); go-live revision 2 installed → relock →
+  **replay of revision 2 refused (REVOKED)**; signed revocation
+  revision 3 installed; crafted mainnet plan: approval without a
+  signature refused, with a page-made plan-hash signature
+  recorded, run printed the fingerprint verification banner and
+  then the test-mode mainnet refusal. No mainnet transaction of
+  any kind; the real home's lock stayed `testnet` throughout.
+- *XMDL/2 consistency:* after a clean 4-chunk inscription, the
+  origin account itself submitted a conflicting-total chunk
+  (declared 9 vs actual 4) and a manifest under a foreign model_id
+  — the collector logged the total conflict and rejected the
+  manifest (content hash does not derive the header model_id);
+  the genuine inscription still fetches **MATCH** and the
+  mismatched model_id fetches nothing.
+- *Standard cycles:* XRPL 60,000 B / 64 chunks / 768 drops and
+  Xahau 20,000 B / 22 chunks / 78,518 drops, both fetch **MATCH**.
+  Journal local-hash check: **86/86** locally computed tx hashes
+  equal the nodes' response hashes across both networks —
+  journal-before-submit's hash recipe is exact.
+- One drill incident, recorded honestly: the first funding
+  payment to the isolated drill wallet (200 XRP) exceeded the
+  source wallet's balance and validated as
+  `tecUNFUNDED_PAYMENT` (fee charged, nothing moved); resent at
+  50 XRP, `tesSUCCESS`.

@@ -4,7 +4,7 @@ Cut a file into memo-sized chunks, inscribe them on an XRPL-family
 ledger one transaction at a time, and reassemble the file from
 transaction history alone — verified by hashes at every step.
 
-**Version:** 0.2.1 · **Status:** autopilot built + testnet-proven under the SOL-audit clearance build (FIX-SPEC-V021); mainnet locked by default (signed go-live)
+**Version:** 0.2.2 · **Status:** hardened edition — second SOL clearance round built + testnet-proven (FIX-SPEC-V022); mainnet locked by default (signed go-live + per-plan mainnet signatures). Per Mike's release ruling, this hardened line is **parked as a future edition**; the public release is the simple edition cut from v0.2.1 + the H-01.1/H-04 fixes.
 **Companion to:** XRPL Muse skill (core stays frozen — see below)
 
 ## What it does
@@ -31,7 +31,7 @@ python3 src/xrpl_inscribe.py fetch rACCOUNT… rebuilt.npz \
 python3 src/xrpl_inscribe.py verify model.npz rebuilt.npz
 ```
 
-## Autopilot (v0.2 + v0.2.1 clearance build)
+## Autopilot (v0.2 + v0.2.1 clearance build + v0.2.2 hardened edition)
 
 Three programs over a shared core (`src/inscribe_core.py`):
 
@@ -40,32 +40,49 @@ Three programs over a shared core (`src/inscribe_core.py`):
   (their hashes are in the plan), a **fee band** (per-tx base + max,
   worst-case total), totals — printed in full with its canonical
   SHA-256 **plan hash**. Never sees the seed.
-- `inscribe-approve <plan-hash>` — records the human's approval of
-  that exact hash (the approval itself is the human's word in chat).
-  The plan must pass strict schema validation to be approvable.
-- `inscribe-run wallet-create | status | policy-keygen |
-  policy-propose | policy-install | live | read-only | run |
-  resume` — the executor:
+- `inscribe-approve <plan-hash> [--signature HEX]` — records the
+  human's approval of that exact hash (the approval itself is the
+  human's word in chat). The plan must pass strict schema validation
+  to be approvable. **Mainnet plans require more:** Mike's policy-key
+  signature over the plan hash itself, made on the offline signing
+  page — no signature, no approval.
+- `inscribe-run wallet-create | status | policy-key-install |
+  policy-propose | policy-install | policy-revoke-propose | live |
+  read-only | run | resume` — the executor:
   - **per-network wallets** (`~/.inscribe/wallet-<network>.json`,
     0600, seed shown once at creation; separate seeds per network);
-  - **signed policy**: caps and the network lock live in a policy
-    that takes effect only with a valid Ed25519 signature from
-    Mike's human-held policy key (`tools/policy_sign.py` is his
-    offline signing helper). A tampered policy is refused; an
-    unsigned policy can never authorize mainnet and, under an
-    installed key, can only tighten caps. `live` emits a go-live
+  - **signed policy under a human trust anchor**: the policy key is
+    generated on Mike's own device with the self-contained offline
+    page (`tools/policy_key_page.html` — pure-JS Ed25519, no
+    WebCrypto, no external loads; the executor has **no keygen**).
+    Installing the public key is a ceremony: the key's fingerprint
+    (SHA-256, 8×4 hex) is displayed and must be confirmed against
+    Mike's paper backup, and the hash-chained audit log anchors the
+    installed key to that ceremony. Policies are **revisioned**:
+    replay after relock is refused, a signed revocation kills
+    earlier revisions, expired policies are refused. A tampered
+    policy is refused; an unsigned policy can never authorize
+    mainnet and, under an installed key, can only tighten caps
+    (ceiling = the last authorized caps). `live` emits a go-live
     proposal; only Mike's signature installs it. `read-only`
-    relocks instantly;
-  - **budget enforced before every signature**: a tx is signed only
-    if its fee is within its band max and spent + in-flight + fee ≤
-    the approved worst-case total. Under-priced txs escalate within
-    the band — by immediate resubmission on `telINSUF_FEE_P`, or by
-    fee-bump replacement when rippled queues them instead;
-  - **per-transaction reconciliation by hash** with actual-fee
-    accounting (failed and duplicate txs count); unresolved
-    submissions block new signing; an executor lock serializes runs;
-    policy signature, lock, balance and **live reserves** are
-    re-checked before every batch;
+    relocks instantly — and revokes every installed revision;
+  - **budget enforced before every signature**: one cumulative
+    expenditure ledger (validated spend + obligations from
+    unresolved submissions) is established from a history scan
+    before any signature — resumes included — and a tx is signed
+    only if its fee is within its band max and the cumulative
+    total + fee ≤ the approved worst-case total. Under-priced txs
+    escalate within the band — by immediate resubmission on
+    `telINSUF_FEE_P`, or by fee-bump replacement when rippled
+    queues them instead;
+  - **journal-before-submit + per-transaction reconciliation**:
+    every submission is journaled (locally computed tx hash,
+    sequence, fee, LastLedgerSequence) *before* it is sent, and
+    reconciled by hash with actual-fee accounting (failed and
+    duplicate txs count); unresolved entries block new signing —
+    wallet-wide, across plans; an executor lock serializes runs;
+    policy signature, lock, plan-total cap, max file size, balance
+    and **live reserves** are re-checked before every batch;
   - **resume-by-scan** against provenance-valid, byte-exact chunks
     only (the ledger is the progress log), with a history-coverage
     check against the node's `complete_ledgers`;
@@ -85,10 +102,16 @@ bin/inscribe-approve <plan-hash>
 bin/inscribe-run run <plan-hash>     # resume is the same command
 ```
 
-Live receipts: `results-v0.2/` (v0.2.0 battery) and
+Live receipts: `results-v0.2/` (v0.2.0 battery),
 `results-v0.2.1/SUMMARY.json` (clearance re-proof: both networks
 under XMDL/2, band escalation + below-band halt, poisoning drill,
-signed-policy drill, interrupt/resume with actual-fee accounting).
+signed-policy drill, interrupt/resume with actual-fee accounting),
+and `results-v0.2.2/SUMMARY.json` (second clearance round:
+resume-near-ceiling halt + corrected completion at actual fees,
+policy drill v2 with page-generated keys incl. replay-after-
+revocation refusal and the mainnet plan-signature gate, XMDL/2
+conflicting-total rejection from the origin account, standard
+XRPL + Xahau cycles MATCH).
 
 ## Why this is a companion, not a core feature
 
@@ -137,5 +160,7 @@ same day, per the standing gate.
 3. Xahau-mainnet live fee-threshold probe — until it exists and is
    separately authorized, xahau-mainnet planning *and* execution
    refuse outright.
-4. SOL re-audit of the v0.2.1 pinned commit; public release waits on
-   that verdict + Mike's word.
+4. Public release = the **simple edition** (v0.2.1 + H-01.1/H-04),
+   cut separately on Mike's word; this hardened v0.2.2 line is
+   parked as a future edition. SOL's HOLDs stand on the record for
+   the hardened claims until a clearance round closes them.

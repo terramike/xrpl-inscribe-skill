@@ -64,6 +64,10 @@ identifies an inscription (audit H-02).
    chunks of an inscription; declared totals bounded (≤ policy max
    file ÷ 1 byte-chunk minimum, and in practice ≤
    ⌈max_file_bytes / 954⌉ + 1) **before** any allocation.
+   Consistency is *enforced* by the collector (v0.2.2): the first
+   declared total for a model_id governs, and any chunk declaring a
+   conflicting total is rejected and logged (`total_conflicts`) —
+   never mixed into the inscription.
 3. Per-chunk SHA-256 verified against the header before acceptance.
 4. Provenance: a chunk counts only from a transaction that
    **originates from the inscription account**, is an AccountSet, is
@@ -77,6 +81,35 @@ identifies an inscription (audit H-02).
    conflicts are logged and ignored, never merged.
 7. Reconstruction must match `size_bytes` exactly and hash to the
    manifest `sha256`; anything else is not the file.
+8. **Manifest binding (v0.2.2):** a manifest is accepted only if its
+   content `sha256` derives the header model_id it arrived under
+   (model_id = first 16 bytes of the content hash). A manifest
+   carried under a foreign model_id is rejected and logged
+   (`manifest_rejects`), even from the origin account itself.
+
+### Cross-version chunk reuse (an explicit, payload-bound operation)
+
+An XMDL/2 plan may commit to data sections that are **already
+on-ledger** from the same origin account under the same model_id —
+the normal case is an XMDL/1 inscription of identical content,
+whose data chunks are byte-identical to the XMDL/2 ones. Reuse is
+never implicit and never positional:
+
+- it happens only because the approved plan binds the **exact
+  payload bytes** of every chunk (the plan's `chunk_hashes`), and
+  the resume scan counts a chunk as landed only when the on-ledger
+  data section equals the plan's payload for that index,
+  byte-for-byte, from a provenance-valid transaction;
+- chunk 0 is never reused across versions: the XMDL/2 manifest
+  chunk differs from the XMDL/1 one and must be submitted (and
+  counts as landed only when the on-ledger manifest's canonical
+  form equals the plan's);
+- fees already spent on the reused chunks count toward the new
+  plan's actual-fee accounting like any other historical spend on
+  the model_id.
+
+Anything weaker — same index, same account, different bytes — is a
+conflict under rule 6, not reuse.
 
 ### Encryption (XMDL/2)
 

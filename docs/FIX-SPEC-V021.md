@@ -110,6 +110,13 @@ waits on SOL's verdict + Mike's word.
   (format, kdf params, salt, nonce, counts) and bound into the GCM
   tag; decryption validates declared KDF params against the
   accepted parameter set.
+- **Erratum (v0.2.2, AAD harmonization):** the word "counts" in
+  the bullet above is a spec error. The authoritative AAD — per
+  SPEC.md §Encryption and the implementation, which never
+  included counts — is the canonical JSON of
+  `{"aad":"xrpl-inscribe-enc/1","format":…,"kdf":…,"salt":…,
+  "nonce":…,"plaintext_sha256":…}`. Read the bullet with "counts"
+  deleted.
 - Disclosure documented in README/SECURITY: an encrypted
   inscription's public manifest still reveals filename, approximate
   size, and the plaintext SHA-256 (identifies known/guessable
