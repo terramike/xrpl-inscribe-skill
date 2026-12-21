@@ -17,13 +17,22 @@ writes; mainnet figures below are read-only `server_info` observations.
 
 ## What differs
 
-- **Fees need discovery, not assumption.** The public testnet node
-  reported base fee 10 drops but a **median fee of 5,000 drops**; a
-  10-drop autofill submission was rejected `telINSUF_FEE_P`, while
-  5,000 drops validated immediately. At that median: ~1,100 txs/MiB ×
-  5,000 drops ≈ **5.5 XAH per MiB**. Whether a patient low-fee
-  submission eventually clears the queue is untested — flagged, not
-  guessed.
+- **Fees: memos change the price on this node — measured, not quoted
+  from the fee RPC.** The fee RPC's `median_fee` (5,000) is the known
+  polluted statistic (same artifact documented on XRPL, 2026-11-25:
+  median 5,000 while base/open-ledger fees are 10; never price from
+  it). The *actual* clearing fees, bisected live on Xahau testnet
+  2026-12-21: a plain no-memo AccountSet clears at **12 drops** (the
+  normal baseline); adding a memo raises the requirement steeply with
+  memo size — **366 drops at 100 B, 3,511 drops at 1,015 B**
+  (~3.4 drops per memo byte on top of a small base). At the 1,015 B
+  threshold: ~1,100 txs/MiB × 3,511 ≈ **3.9 XAH per MiB**. Caveats:
+  one public testnet node, and a dev build (`2026.10.16-tmp-dev`);
+  Xahau mainnet fee behavior is unverified. On XRPL (testnet, same
+  day) full-size memo txs cleared at a flat 10 drops — this size
+  scaling is a Xahau-node observation, not an XRPL one. The skill's
+  fee strategy must therefore be size-aware per network, with a hard
+  per-tx cap — never median-based.
 - **History depth (read-only observation):** the public Xahau mainnet
   node reports `complete_ledgers 1–27985847` — full history from
   genesis, which would soften the XRPL history caveat. The testnet

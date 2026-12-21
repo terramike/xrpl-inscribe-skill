@@ -49,8 +49,8 @@ it at a wallet that matters.
   binary-searched on XRPL testnet, confirmed identical on Xahau testnet.
 - 954 data bytes per chunk after the 61-byte header.
 - 1,100 txs / MiB; 0.011 XRP per MiB at the 10-drop base fee (XRPL);
-  Xahau testnet's public-node median fee (5,000 drops) implies
-  ~5.5 XAH / MiB there.
+  On Xahau testnet the clearing fee scales with memo size
+  (3,511 drops at 1,015 B, bisected live) — ~3.9 XAH / MiB there.
 - Round-trip proven: 219,522-byte model, 232 txs, rebuilt byte-identical
   from history alone, and the rebuilt model runs.
 
