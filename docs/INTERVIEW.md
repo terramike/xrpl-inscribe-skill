@@ -27,7 +27,14 @@ itself — autopilot; the agent handles inscription end to end.
    pattern). It holds inscription funds only — the blast radius is
    whatever balance sits in it, so funding stays small. Not
    vault-injected per run, not a fresh wallet per file.
-3. Caps — max file size, max total fee per plan, per-tx fee cap.
+3. **Caps — ROOMY (Mike, 2026-12-21).** Max file **25 MB**; per-tx
+   fee caps **100 drops (XRPL) / 5,000 drops (Xahau)**; per-plan total
+   fee cap **100 (XRP/XAH)**. Caps live in a policy file the agent
+   reads but can never raise — only Mike changes them. Notes: 25 MB
+   is ~26,200 chunks (~90 min at the measured parallel rate), and a
+   full 25 MB Xahau run at the measured size-scaled fee (~92 XAH)
+   nearly reaches the plan cap — the cap is a real constraint there,
+   not decoration.
 4. Release scope — testnet-first vs a mainnet unlock ceremony.
 5. Failure / resume behavior for partial inscriptions.
 6. Encrypt-before-inscribe option (memos are public forever).
