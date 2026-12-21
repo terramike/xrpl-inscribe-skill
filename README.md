@@ -16,7 +16,7 @@ in 232 transactions and came back **byte-identical**, then loaded and ran.
 | Cost per MiB (XRPL) | 1,100 txs · **0.011 XRP** at base fee |
 | Submit rate | 1.59 tx/s sequential · 4.79 tx/s parallel |
 | Networks | XRPL testnet · Xahau testnet (same memo ceiling) |
-| Mainnet | **Disabled in v0.1** — see SECURITY.md |
+| Mainnet | Locked by default; typed `go live` ceremony unlocks the network, per-plan approval still gates every run — see SECURITY.md |
 
 ## Quick start
 
@@ -48,7 +48,9 @@ trust anchor. Details in [docs/PROCESS.md](docs/PROCESS.md).
 
 ## Status
 
-v0.1.0 — local repo, testnet-proven. Companion to the
+v0.2.0 — autopilot built and testnet-proven (per-plan approval,
+dedicated wallet, caps, go-live lock, resume-by-scan, optional
+encryption; receipts in `results-v0.2/`). Companion to the
 [XRPL Muse skill](https://github.com/terramike/xrpl-muse-skill);
 each skill works without the other. The HOL Guard maintainer profile
 for the core skill is at https://hol.org/guard/extensions/command.xrpl-muse-skill

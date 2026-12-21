@@ -1,0 +1,11 @@
+plan 645a5442d9a88722… network=xahau-testnet landed=0 remaining=22 fees_spent_before=0
+batch validated: 22 chunks, 78259 drops (total paid 78259)
+{
+  "plan_hash": "645a5442d9a88722ebb339c28bcb0b289248b7aafc24dc520c6f9cfbf231a2e1",
+  "status": "complete",
+  "chunks_total": 22,
+  "chunks_landed": 22,
+  "total_fee_drops": 78259,
+  "first_tx": "6C6A440CE991DE3C340848CF2BCAA3D53100D33EBA93BE71E60643C7461D67A0",
+  "last_tx": "D09F9549C0C8E986CC9E165580A79109FD8FA5D30A21D430F72E1DE662F7E190"
+}

@@ -1,0 +1,11 @@
+plan 7af66ea69d24a763… network=xrpl-testnet landed=50 remaining=35 fees_spent_before=600
+batch validated: 35 chunks, 420 drops (total paid 1020)
+{
+  "plan_hash": "7af66ea69d24a7637e062d9b08b638b8dc8dd4e967600d23dafa1dcab4dec1e0",
+  "status": "complete",
+  "chunks_total": 85,
+  "chunks_landed": 85,
+  "total_fee_drops": 1020,
+  "first_tx": "D0A4267AF9331906585DE8EAF4A6EEC0801E742C6612471F1639DF9A9E22D9B7",
+  "last_tx": "F93B879B00C1C1649CC25AE4EB07D1ABB76E27ACDD1848740CE7416DD075F18E"
+}

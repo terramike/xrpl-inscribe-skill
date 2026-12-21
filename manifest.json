@@ -1,1 +1,23 @@
-{"author":"terramike","description":"Companion skill: chunk a file into XRPL/Xahau transaction memos (XMDL/1) and reassemble it from ledger history with full hash verification.","entrypoint":"src/xrpl_inscribe.py","format_spec":"SPEC.md (XMDL/1)","license":"MIT","mainnet":"disabled","mode":"standalone-testnet","name":"xrpl-inscribe","networks":["xrpl-testnet","xahau-testnet"],"signing":"own dedicated inscription wallet (0600 file); never the core skill's signer — the core policy rejects memos by design","target_core":{"min_version":"0.17.0","required":false,"skill":"xrpl-muse-skill"},"version":"0.1.0"}
+{
+  "author": "terramike",
+  "description": "Companion skill: chunk a file into XRPL/Xahau transaction memos (XMDL/1) and reassemble it from ledger history with full hash verification. v0.2 adds per-plan-approved autopilot signing.",
+  "entrypoint": "bin/inscribe-plan, bin/inscribe-approve, bin/inscribe-run (core: src/inscribe_core.py); legacy CLI: src/xrpl_inscribe.py",
+  "format_spec": "SPEC.md (XMDL/1)",
+  "license": "MIT",
+  "mainnet": "locked-by-default; typed go-live ceremony (inscribe-run live); per-plan approval still required",
+  "mode": "autopilot-per-plan",
+  "name": "xrpl-inscribe",
+  "networks": [
+    "xrpl-testnet",
+    "xahau-testnet",
+    "xrpl-mainnet (locked)",
+    "xahau-mainnet (locked)"
+  ],
+  "signing": "own dedicated inscription wallet (0600 file); never the core skill's signer \u2014 the core policy rejects memos by design",
+  "target_core": {
+    "min_version": "0.17.0",
+    "required": false,
+    "skill": "xrpl-muse-skill"
+  },
+  "version": "0.2.0"
+}

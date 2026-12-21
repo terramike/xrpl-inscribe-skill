@@ -1,0 +1,57 @@
+{
+  "date": "2026-12-21",
+  "version": "0.2.0",
+  "python_env": "~/workspace/xrpl-model-inscription-spike/.venv (xrpl-py + cryptography 51.0.1 installed into it)",
+  "wallet": "rLNoggBEDjSWZ7Br8LJnrfdjR6eArN5vZM",
+  "unit_tests": "21 run, 21 passed (4 chunk-format + 17 autopilot)",
+  "proofs": {
+    "a_xrpl_full_cycle": {
+      "file": "tiny_transformer.npz (219,522 B)",
+      "network": "xrpl-testnet",
+      "plan_hash": "7d09973aba47e0b2204af6f605fe6445857e23390764339374cf37d97a00ff60",
+      "chunks": 232,
+      "total_fee_drops": 2784,
+      "fee_per_tx_drops": 12,
+      "first_tx": "3456981C4362F923E1CDCAA92C54844080C6DAF9DFB8EB5C7A0F9A6E168299A2",
+      "last_tx": "DF2E2A6567BCB1AA48E3922D64AB9C51ADD2F657CAD4088D0C0BDF529C3763E3",
+      "fetch_verify": "MATCH \u2014 byte-identical, sha256 a2dfa030268b5b69e726777e5d84a8f134c240409a00c149091c0be8e47271b1",
+      "note": "the first run attempt was killed by a service restart mid-batch; resume-by-scan recovered it (50 chunks had landed), which also surfaced and fixed the terPRE_SEQ handling"
+    },
+    "b_interrupt_resume": {
+      "file": "drill.bin (80,000 B slice)",
+      "network": "xrpl-testnet",
+      "plan_hash": "7af66ea69d24a7637e062d9b08b638b8dc8dd4e967600d23dafa1dcab4dec1e0",
+      "chunks": 85,
+      "interrupted_at_chunks": 50,
+      "fees_first_leg_drops": 600,
+      "total_fee_drops": 1020,
+      "fetch_verify": "MATCH \u2014 sha256 f68e9938fc2dd0b6404072314b849b924464c81b464866324ee0fede8706c830"
+    },
+    "c_xahau_full_cycle": {
+      "file": "xahau_small.bin (20,000 B)",
+      "network": "xahau-testnet",
+      "plan_hash": "645a5442d9a88722ebb339c28bcb0b289248b7aafc24dc520c6f9cfbf231a2e1",
+      "chunks": 22,
+      "total_fee_drops": 78259,
+      "fee_model": "size-aware ceil(30 + 3.6 x memo_bytes), cap 5000",
+      "first_tx": "6C6A440CE991DE3C340848CF2BCAA3D53100D33EBA93BE71E60643C7461D67A0",
+      "last_tx": "D09F9549C0C8E986CC9E165580A79109FD8FA5D30A21D430F72E1DE662F7E190",
+      "fetch_verify": "MATCH \u2014 sha256 61721c2178530b80b0ff8eb697385d4ddd0d633cf04593521108e9ef22cbed69"
+    },
+    "d_fee_halt_drill": {
+      "setup": "isolated INSCRIBE_HOME with policy fee_cap_drops.xahau = 100 (schedule needs ~3,684)",
+      "result": "PLAN REFUSED at plan time: 'fee schedule requires 1017 drops for a 274-byte memo but the cap is 100 drops' \u2014 exit 1, nothing submitted",
+      "also_verified": "go-live ceremony in the drill home: typed 'go live' flipped the lock, `read-only` relocked instantly; the real ~/.inscribe home stayed locked to testnet throughout"
+    },
+    "e_encrypted_cycle_bonus": {
+      "file": "enc_small.bin (5,000 B plaintext, 5,016 B ciphertext)",
+      "network": "xrpl-testnet",
+      "plan_hash": "f041df048c5088a7b2a1d08d0e0b12bcf0a0a5e0e26ca19e72f3bd78bc3861dc",
+      "chunks": 7,
+      "total_fee_drops": 84,
+      "fetch_verify": "MATCH after decryption; plaintext sha256 7c290fbfcecd71eb331131fb9c88938a0ed8aba8dd7b1bc14a55eee68611dc7a verified",
+      "wrong_passphrase": "DECRYPTION FAILED (InvalidTag), nothing written"
+    }
+  },
+  "mainnet": "locked the whole time; no mainnet transactions; lock verified 'testnet' in ~/.inscribe/policy.json at the end of the run"
+}

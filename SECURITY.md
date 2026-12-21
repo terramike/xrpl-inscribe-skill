@@ -1,12 +1,19 @@
 # Security
 
-## The v0.1 lock
+## The network lock (v0.2)
 
-Mainnet is **hard-disabled**. The CLI accepts `xrpl-mainnet` /
-`xahau-mainnet` as `--network` values only to refuse them with an
-explanation. There is no flag, env var, or config that unlocks them.
-Unlocking mainnet is a future design conversation (fee discovery,
-dedicated-wallet ceremony, explicit operator go), not a code toggle.
+The legacy v0.1 CLI (`src/xrpl_inscribe.py inscribe`) still refuses
+mainnet outright. The v0.2 autopilot programs use the ruled design
+(AUTOPILOT-SPEC §5): the network lock in `~/.inscribe/policy.json`
+starts at `testnet`, and mainnet planning/running is refused while
+locked. The only way to flip it is `inscribe-run live` — which prints
+exactly what changes and requires typing `go live` — and
+`inscribe-run read-only` relocks instantly. No flag, env var, or
+config edit is offered as a bypass by the tooling, and **going live
+unlocks the network only**: every mainnet inscription still needs its
+own per-plan approval and must fit the policy caps. Xahau-mainnet
+planning additionally refuses outright in v0.2 (its live fee-threshold
+probe from spec §6 is unimplemented — no guessing).
 
 ## Wallet rules
 
@@ -15,9 +22,11 @@ dedicated-wallet ceremony, explicit operator go), not a code toggle.
   treat the wallet as disposable.
 - Wallet files are JSON with a seed, must be mode **0600** (the CLI
   refuses otherwise), and are git-ignored by default.
-- **Seeds are never printed, logged, committed, or pasted into chat.**
-  The spike's throwaway wallets followed the same rule; only addresses
-  and transaction hashes appear in reports.
+- **Seeds are displayed exactly once** — at `inscribe-run
+  wallet-create`, for the operator's own backup — and never again:
+  not logged (the audit log carries hashes/totals only), not
+  committed, not pasted into chat, not present in any report. Only
+  addresses and transaction hashes appear in reports.
 - One wallet per file/account keeps histories clean: a busy account
   buries chunks under unrelated transactions and slows reassembly.
 

@@ -1,0 +1,47 @@
+{
+  "format": "inscribe-plan/1",
+  "file": "enc_small.bin",
+  "file_path": "/tmp/enc_small.bin",
+  "file_sha256": "968564fe923ea1c993573d619049a19bd17018779e35caf0f6ccb748a57b5a5c",
+  "plaintext_sha256": "7c290fbfcecd71eb331131fb9c88938a0ed8aba8dd7b1bc14a55eee68611dc7a",
+  "size_bytes": 5000,
+  "inscribed_size_bytes": 5016,
+  "encrypted": true,
+  "enc": {
+    "encrypted": true,
+    "kdf": {
+      "name": "scrypt",
+      "n": 131072,
+      "r": 8,
+      "p": 1,
+      "dklen": 32
+    },
+    "salt": "ba688437d9b1d0fdffe03687d4393da9",
+    "nonce": "194e073880ab10b6ef1fcc35",
+    "plaintext_sha256": "7c290fbfcecd71eb331131fb9c88938a0ed8aba8dd7b1bc14a55eee68611dc7a"
+  },
+  "network": "xrpl-testnet",
+  "wallet": "rLNoggBEDjSWZ7Br8LJnrfdjR6eArN5vZM",
+  "chunk_data_bytes": 954,
+  "total_chunks": 7,
+  "fee_schedule": {
+    "model": "flat",
+    "per_tx_drops": 12,
+    "cap_drops": 100
+  },
+  "per_chunk_fees_drops": [
+    12,
+    12,
+    12,
+    12,
+    12,
+    12,
+    12
+  ],
+  "total_fee_cap_drops": 84,
+  "created_at": "2026-12-21T16:49:34+00:00"
+}
+
+PLAN HASH: f041df048c5088a7b2a1d08d0e0b12bcf0a0a5e0e26ca19e72f3bd78bc3861dc
+Nothing was submitted. Approval is the human's word in chat; record it with:
+  inscribe-approve f041df048c5088a7b2a1d08d0e0b12bcf0a0a5e0e26ca19e72f3bd78bc3861dc

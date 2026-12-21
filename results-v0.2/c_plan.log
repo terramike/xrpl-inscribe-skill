@@ -1,0 +1,51 @@
+{
+  "format": "inscribe-plan/1",
+  "file": "xahau_small.bin",
+  "file_path": "/tmp/xahau_small.bin",
+  "file_sha256": "61721c2178530b80b0ff8eb697385d4ddd0d633cf04593521108e9ef22cbed69",
+  "plaintext_sha256": "61721c2178530b80b0ff8eb697385d4ddd0d633cf04593521108e9ef22cbed69",
+  "size_bytes": 20000,
+  "inscribed_size_bytes": 20000,
+  "encrypted": false,
+  "enc": null,
+  "network": "xahau-testnet",
+  "wallet": "rLNoggBEDjSWZ7Br8LJnrfdjR6eArN5vZM",
+  "chunk_data_bytes": 954,
+  "total_chunks": 22,
+  "fee_schedule": {
+    "model": "size-aware",
+    "base_drops": 30,
+    "per_byte": 3.6,
+    "cap_drops": 5000
+  },
+  "per_chunk_fees_drops": [
+    1017,
+    3684,
+    3684,
+    3684,
+    3684,
+    3684,
+    3684,
+    3684,
+    3684,
+    3684,
+    3684,
+    3684,
+    3684,
+    3684,
+    3684,
+    3684,
+    3684,
+    3684,
+    3684,
+    3684,
+    3684,
+    3562
+  ],
+  "total_fee_cap_drops": 78259,
+  "created_at": "2026-12-21T16:48:31+00:00"
+}
+
+PLAN HASH: 645a5442d9a88722ebb339c28bcb0b289248b7aafc24dc520c6f9cfbf231a2e1
+Nothing was submitted. Approval is the human's word in chat; record it with:
+  inscribe-approve 645a5442d9a88722ebb339c28bcb0b289248b7aafc24dc520c6f9cfbf231a2e1

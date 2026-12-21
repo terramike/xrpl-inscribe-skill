@@ -2,7 +2,18 @@
 
 Written 2026-12-21 from Mike's six interview rulings
 (`docs/INTERVIEW.md`). This spec governs the v0.2 build. Status:
-**spec, not yet built.**
+**BUILT and TESTNET-PROVEN 2026-12-21** — 21/21 unit tests; live
+proofs: XRPL full cycle (232 chunks, 2,784 drops, byte-identical),
+interrupt/resume drill (50/85 → 85/85), Xahau full cycle (22 chunks,
+78,259 drops at the size-aware fee, byte-identical), Xahau fee-halt
+drill (plan refused under a 100-drop cap), plus an encrypted cycle
+(§8) with wrong-passphrase failure verified. Receipts:
+`results-v0.2/SUMMARY.json`. Mainnet stayed locked throughout.
+One deviation, recorded plainly: §6's Xahau-mainnet live fee-threshold
+probe is NOT implemented in v0.2 — planning for xahau-mainnet refuses
+outright (the probe submits mainnet transactions, which were out of
+scope for this build); XRPL-mainnet plans are gated only by the lock
++ caps, as specced.
 
 ## 1. Shape
 

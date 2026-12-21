@@ -1,0 +1,5 @@
+scanned 325 txs from rLNoggBEDjSWZ7Br8LJnrfdjR6eArN5vZM on xrpl-testnet
+reassembled 5,016 bytes (hash verified against manifest)
+decrypted OK; plaintext sha256 verified: 7c290fbfcecd71eb331131fb9c88938a0ed8aba8dd7b1bc14a55eee68611dc7a
+written -> /tmp/enc_rebuilt.bin
+sha256 verified against manifest: 968564fe923ea1c993573d619049a19bd17018779e35caf0f6ccb748a57b5a5c

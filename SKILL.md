@@ -4,7 +4,7 @@ Cut a file into memo-sized chunks, inscribe them on an XRPL-family
 ledger one transaction at a time, and reassemble the file from
 transaction history alone — verified by hashes at every step.
 
-**Version:** 0.1.0 · **Status:** testnet-proven, mainnet disabled
+**Version:** 0.2.0 · **Status:** autopilot built + testnet-proven, mainnet locked by default (go-live ceremony)
 **Companion to:** XRPL Muse skill (core stays frozen — see below)
 
 ## What it does
@@ -26,6 +26,36 @@ python3 src/xrpl_inscribe.py verify model.npz rebuilt.npz
 
 Networks: `xrpl-testnet` (default), `xahau-testnet`. Mainnet names are
 refused in v0.1 — see SECURITY.md.
+
+## Autopilot (v0.2, AUTOPILOT-SPEC.md)
+
+Three programs over a shared core (`src/inscribe_core.py`):
+
+- `inscribe-plan <file> [--network N] [--encrypt]` — builds the plan
+  (file hash, chunk count, fee schedule, totals), prints it in full
+  with its canonical SHA-256 **plan hash**. Never sees the seed.
+- `inscribe-approve <plan-hash>` — records the human's approval of
+  that exact hash (the approval itself is the human's word in chat).
+- `inscribe-run wallet-create | status | live | read-only | run |
+  resume` — the executor: dedicated wallet (`~/.inscribe/wallet.json`,
+  0600, seed shown once at creation), policy caps enforced at plan
+  *and* run time (25 MB file, 100 drops XRPL / 5,000 Xahau per tx,
+  100 per plan total), network lock (typed `go live` ceremony,
+  instant `read-only` relock), fee strategy (XRPL flat 12; Xahau
+  size-aware `ceil(30 + 3.6 × memo bytes)` capped 5,000; never the
+  fee RPC's median), resume-by-scan (the ledger is the progress log),
+  optional `--encrypt` (scrypt + AES-256-GCM, off by default),
+  append-only audit log of hashes and totals.
+
+```bash
+bin/inscribe-plan model.npz --network xrpl-testnet
+bin/inscribe-approve <plan-hash>
+bin/inscribe-run run <plan-hash>     # resume is the same command
+python3 src/xrpl_inscribe.py fetch rACCOUNT… rebuilt.npz --network xrpl-testnet
+```
+
+Live receipts for the full proof battery (both networks, resume
+drill, fee-halt drill, encrypted cycle): `results-v0.2/SUMMARY.json`.
 
 ## Why this is a companion, not a core feature
 
@@ -68,6 +98,7 @@ same day, per the standing gate.
 
 1. Trained-model demo (TinyStories-class, fp16) on testnet.
 2. PWALoader transport evaluation on Xahau (state-based alternative).
-3. Parallel submitter in the CLI (measured 4.79 tx/s vs 1.59 sequential).
-4. Mainnet: a separate design conversation — fee discovery, dedicated
-   wallet ceremony, and an explicit go — before any code unlock.
+3. Xahau-mainnet live fee-threshold probe (spec §6) — until then,
+   xahau-mainnet planning refuses outright.
+4. Parallel submitter in the legacy v0.1 CLI (the autopilot executor
+   already submits in parallel batches).
