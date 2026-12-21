@@ -169,7 +169,8 @@ def cmd_fetch(args):
         if not marker:
             break
     print(f"scanned {len(txs)} txs from {args.account} on {args.network}")
-    manifest, chunks = None, {}
+    # group chunks by model_id — an account can carry many inscriptions
+    by_model = {}
     want = bytes.fromhex(args.model_id) if args.model_id else None
     for e in txs:
         tx = e["tx_json"] if "tx_json" in e else e.get("tx", {})
@@ -182,12 +183,21 @@ def cmd_fetch(args):
                 continue
             if want and u["model_id"] != want:
                 continue
+            slot = by_model.setdefault(u["model_id"].hex(), {"manifest": None, "chunks": {}})
             if u["index"] == 0:
-                manifest = json.loads(u["data"])
+                slot["manifest"] = json.loads(u["data"])
             else:
-                chunks[u["index"]] = u["data"]
-    if manifest is None:
+                slot["chunks"][u["index"]] = u["data"]
+    complete = {k: v for k, v in by_model.items() if v["manifest"] is not None}
+    if not complete:
         raise SystemExit("no XMDL/1 manifest found for that account/model")
+    if want is None and len(complete) > 1:
+        listing = "\n".join(f"  --model-id {k}  ({v['manifest']['filename']}, "
+                            f"{v['manifest']['size_bytes']} bytes)" for k, v in complete.items())
+        raise SystemExit(f"account carries {len(complete)} inscriptions — "
+                         f"pick one with --model-id:\n{listing}")
+    _mid, slot = next(iter(complete.items()))
+    manifest, chunks = slot["manifest"], slot["chunks"]
     blob = join_chunks(chunks, manifest)
     print(f"reassembled {len(blob):,} bytes (hash verified against manifest)")
     if manifest.get("encrypted"):

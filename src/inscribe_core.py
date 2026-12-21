@@ -503,10 +503,15 @@ def _submit_batch(c, wallet, plan, batch, payloads, fee_map, seq0, lls,
             if fee2 > fee:
                 r = submit(build(ci, fee2, seq0 + k), c).result
                 eng = r.get("engine_result"); fee = fee2
+        # terPRE_SEQ is provisional, NOT a rejection: measured live
+        # (spike rate test + v0.2 run (a)) — the node holds the tx and
+        # applies it when its predecessor lands; all such txs validated.
+        # The post-batch sequence wait + final history scan are the
+        # real verification that every chunk actually landed.
         results[k] = {"chunk": ci, "fee": fee,
                       "engine_result": eng,
                       "hash": r.get("tx_json", {}).get("hash"),
-                      "ok": eng in ("tesSUCCESS", "terQUEUED")}
+                      "ok": eng in ("tesSUCCESS", "terQUEUED", "terPRE_SEQ")}
     threads = []
     sem = threading.Semaphore(WORKERS)
     def guarded(k):
