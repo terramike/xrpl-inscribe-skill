@@ -87,18 +87,51 @@ class Halt(Exception):
 
 # ------------------------------------------------------------------ audit
 def audit(event, **fields):
+    """Append-only, hash-chained audit log (H-03.1): every record
+    carries the previous record's hash, so a silent edit or deletion
+    in the middle breaks the chain, and the policy-key anchor check
+    can trust the install record it finds at the tip."""
     rec = {"ts": _now(), "event": event}
     rec.update(fields)
-    with open(_path("audit.log"), "a") as f:
+    path = _path("audit.log")
+    prev = ""
+    if os.path.exists(path):
+        with open(path, "rb") as f:
+            lines = [l for l in f.read().splitlines() if l.strip()]
+        if lines:
+            try:
+                prev = json.loads(lines[-1]).get("hash") or ""
+            except Exception:
+                prev = ""
+            if not prev:   # legacy unchained record: chain from its bytes
+                prev = hashlib.sha256(lines[-1]).hexdigest()
+    rec["prev_hash"] = prev
+    rec["hash"] = hashlib.sha256(
+        (prev + json.dumps(rec, sort_keys=True)).encode()).hexdigest()
+    with open(path, "a") as f:
         f.write(json.dumps(rec, sort_keys=True) + "\n")
 
 # ------------------------------------------------------------- policy key
 def policy_key_path():
     return _path("policy_key.json")
 
+def key_fingerprint(public_key_hex):
+    """The human trust anchor: SHA-256 of the public key, first 32
+    hex chars as 8 groups of 4 — byte-identical to the fingerprint
+    computed by the offline signing page
+    (tools/policy_key_page.html), so the value Mike checks against
+    his paper backup is the value both sides compute."""
+    d = hashlib.sha256(bytes.fromhex(public_key_hex)).hexdigest()[:32]
+    return " ".join(d[i:i + 4] for i in range(0, 32, 4))
+
 def load_policy_key():
     """The installed policy PUBLIC key record, or None. Test-mode homes
-    may only carry test keys; production homes refuse test keys (H-03)."""
+    may only carry test keys; production homes refuse test keys (H-03).
+
+    Trust anchor (H-03.1): the installed key must match the
+    fingerprint recorded by the hash-chained audit log at its
+    install ceremony — a silent key-file swap is refused. (v0.2.1-era
+    install records carry no fingerprint; those anchor by key_id.)"""
     p = policy_key_path()
     if not os.path.exists(p):
         return None
@@ -110,33 +143,72 @@ def load_policy_key():
     if not test_mode() and kid.startswith("test-"):
         raise Halt(f"policy key '{kid}' is a TEST key — refused outside "
                    f"test mode")
+    ap = _path("audit.log")
+    if os.path.exists(ap):
+        anchor = None
+        for line in reversed(open(ap).read().splitlines()):
+            try:
+                ev = json.loads(line)
+            except Exception:
+                continue
+            if ev.get("event") == "policy_key_installed":
+                anchor = ev
+                break
+        if anchor is not None:
+            if anchor.get("fingerprint"):
+                if rec.get("fingerprint") != anchor["fingerprint"] \
+                        or key_fingerprint(rec["public_key_hex"]) \
+                        != anchor["fingerprint"]:
+                    raise Halt(
+                        "the installed policy key does NOT match the "
+                        "fingerprint recorded at its install ceremony "
+                        f"({anchor['fingerprint']}) — the key file may "
+                        "have been substituted; refusing (H-03.1)")
+            elif anchor.get("key_id") != kid:
+                raise Halt("the installed policy key_id does not match "
+                           "the install record in the audit log — "
+                           "refusing (H-03.1)")
     return rec
 
-def generate_policy_key(key_id):
-    """Generate an Ed25519 policy keypair. Returns (public_record,
-    private_key_hex). The private key is shown ONCE by the caller and
-    never stored on this machine."""
-    from cryptography.hazmat.primitives.asymmetric.ed25519 import (
-        Ed25519PrivateKey)
-    from cryptography.hazmat.primitives import serialization
+def install_policy_key(public_key_hex, key_id, confirmed_fingerprint=None):
+    """Install a policy PUBLIC key that was generated on the human's
+    own device with the offline signing page. The executor NEVER
+    generates policy keys (H-03.1 — the v0.2.1 on-machine keygen is
+    removed): a key born here could be born substituted. The install
+    ceremony displays the key's fingerprint and the human confirms
+    it against the fingerprint on their paper backup before the key
+    is written."""
     if os.path.exists(policy_key_path()):
-        raise Halt("a policy key is already installed in this home — refusing to overwrite")
+        raise Halt("a policy key is already installed in this home — "
+                   "refusing to overwrite (replacement is a human "
+                   "ceremony: remove the old record by hand first)")
     if test_mode() and not key_id.startswith("test-"):
         raise Halt("test mode policy keys must use a 'test-' key_id")
     if not test_mode() and key_id.startswith("test-"):
         raise Halt("test keys are refused outside test mode")
-    sk = Ed25519PrivateKey.generate()
-    pub = sk.public_key().public_bytes(serialization.Encoding.Raw,
-                                       serialization.PublicFormat.Raw)
-    rec = {"key_id": key_id, "alg": "ed25519", "public_key_hex": pub.hex(),
+    try:
+        pub = bytes.fromhex(public_key_hex)
+    except ValueError:
+        raise Halt("public key is not valid hex")
+    if len(pub) != 32:
+        raise Halt("an Ed25519 public key is 32 bytes (64 hex chars)")
+    fp = key_fingerprint(public_key_hex)
+    if confirmed_fingerprint is not None \
+            and confirmed_fingerprint.replace(" ", "").lower() \
+            != fp.replace(" ", "").lower():
+        raise Halt(f"fingerprint confirmation does NOT match the key "
+                   f"being installed (computed {fp}) — refusing; "
+                   f"check for a substituted key (H-03.1)")
+    rec = {"key_id": key_id, "alg": "ed25519",
+           "public_key_hex": public_key_hex.lower(), "fingerprint": fp,
            "installed_at": _now()}
-    with open(policy_key_path(), "w") as f:
+    fd = os.open(policy_key_path(),
+                 os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600)
+    with os.fdopen(fd, "w") as f:
         json.dump(rec, f, indent=2)
-    priv = sk.private_bytes(serialization.Encoding.Raw,
-                            serialization.PrivateFormat.Raw,
-                            serialization.NoEncryption())
-    audit("policy_key_installed", key_id=key_id)
-    return rec, priv.hex()
+    os.chmod(policy_key_path(), 0o600)
+    audit("policy_key_installed", key_id=key_id, fingerprint=fp)
+    return rec
 
 def _ed25519_verify(pub_hex, msg, sig_hex):
     from cryptography.hazmat.primitives.asymmetric.ed25519 import (
@@ -148,14 +220,6 @@ def _ed25519_verify(pub_hex, msg, sig_hex):
         return True
     except (InvalidSignature, ValueError):
         return False
-
-def sign_policy_payload(private_key_hex, policy):
-    """Sign a policy dict's canonical form. Used by tests/drills with
-    throwaway keys; Mike signs with the offline helper (tools/)."""
-    from cryptography.hazmat.primitives.asymmetric.ed25519 import (
-        Ed25519PrivateKey)
-    sk = Ed25519PrivateKey.from_private_bytes(bytes.fromhex(private_key_hex))
-    return sk.sign(canonical_json(policy)).hex()
 
 # ------------------------------------------------------------------ policy
 def _policy_path():
@@ -183,18 +247,52 @@ def save_policy_envelope(policy, signature=None, key_id=None):
                    "key_id": key_id}, f, indent=2, sort_keys=True)
     os.replace(tmp, p)
 
+# ------------------------------------------------------- policy state
+def _policy_state_path():
+    return _path("policy_state.json")
+
+def policy_state():
+    """Signed-policy bookkeeping (H-03.2): the highest revision ever
+    installed, the current policy's hash, the revocation watermark,
+    and the last authorized caps (the ceiling unsigned policies are
+    clamped to, H-03.3)."""
+    p = _policy_state_path()
+    if os.path.exists(p):
+        return json.load(open(p))
+    return {"highest_revision": 0, "highest_policy_sha256": None,
+            "current_policy_sha256": None, "revoked_through": -1,
+            "last_authorized": None}
+
+def _save_policy_state(st):
+    tmp = _policy_state_path() + ".tmp"
+    with open(tmp, "w") as f:
+        json.dump(st, f, indent=2)
+    os.replace(tmp, _policy_state_path())
+
+def _parse_ts(s):
+    try:
+        return datetime.fromisoformat(str(s).replace("Z", "+00:00"))
+    except Exception:
+        return None
+
 def _clamp_caps(policy):
-    """An UNSIGNED policy under an installed policy key can only tighten
-    caps relative to the built-in defaults — never loosen them."""
+    """An UNSIGNED policy under an installed policy key can only
+    tighten caps — never loosen them. The ceiling is the LAST
+    AUTHORIZED (signed) caps when any signed policy has ever been
+    installed, else the built-in defaults (H-03.3: an unsigned edit
+    must not be able to raise caps above what Mike last signed,
+    even by first raising them in an unsigned file)."""
     pol = json.loads(json.dumps(policy))
-    d = DEFAULT_POLICY
-    pol["max_file_bytes"] = min(int(pol["max_file_bytes"]), d["max_file_bytes"])
-    for fam in d["fee_cap_drops"]:
+    ceil = policy_state().get("last_authorized") or DEFAULT_POLICY
+    pol["max_file_bytes"] = min(int(pol["max_file_bytes"]),
+                                int(ceil["max_file_bytes"]))
+    for fam in ceil["fee_cap_drops"]:
         pol["fee_cap_drops"][fam] = min(int(pol["fee_cap_drops"][fam]),
-                                        d["fee_cap_drops"][fam])
-    for asset in d["plan_total_cap"]:
-        if Decimal(str(pol["plan_total_cap"][asset])) > Decimal(d["plan_total_cap"][asset]):
-            pol["plan_total_cap"][asset] = d["plan_total_cap"][asset]
+                                        int(ceil["fee_cap_drops"][fam]))
+    for asset in ceil["plan_total_cap"]:
+        if Decimal(str(pol["plan_total_cap"][asset])) \
+                > Decimal(str(ceil["plan_total_cap"][asset])):
+            pol["plan_total_cap"][asset] = ceil["plan_total_cap"][asset]
     return pol
 
 def effective_policy():
@@ -222,6 +320,12 @@ def effective_policy():
                                 env["signature"]):
             raise Halt("POLICY SIGNATURE INVALID — the policy file was "
                        "altered after signing; refusing everything")
+        exp = _parse_ts(policy["expires_at"]) if policy.get("expires_at") \
+            else None
+        if exp is not None and datetime.now(timezone.utc) > exp:
+            raise Halt(f"the signed policy EXPIRED at "
+                       f"{policy['expires_at']} — a fresh signed policy "
+                       f"is required (H-03.2)")
         return policy, {"signed": True, "key_id": key["key_id"]}
     # unsigned policy
     if policy.get("network_lock") == "mainnet":
@@ -237,19 +341,44 @@ def load_policy():
 
 def propose_policy(new_policy):
     """Write a pending policy proposal (agent may propose; only Mike's
-    signature makes it effective). Returns (proposal_path, hash)."""
+    signature makes it effective). The proposal is stamped with the
+    next revision counter and an issue time (H-03.2) — the signature
+    covers both, so a signed policy can never be replayed as a
+    'fresh' authorization later. Returns (proposal_path, hash)."""
+    new_policy = json.loads(json.dumps(new_policy))
+    st = policy_state()
+    new_policy["revision"] = int(st["highest_revision"]) + 1
+    new_policy["issued_at"] = _now()
     pp = _path("policy.proposal.json")
     with open(pp, "w") as f:
         json.dump({"policy": new_policy}, f, indent=2, sort_keys=True)
     h = hashlib.sha256(canonical_json(new_policy)).hexdigest()
     audit("policy_proposed", proposal_hash=h,
-          network_lock=new_policy.get("network_lock"))
+          network_lock=new_policy.get("network_lock"),
+          revision=new_policy["revision"])
     return pp, h
+
+def propose_revocation():
+    """A revocation is a signed policy document like any other
+    (lock testnet, authorization none) carrying the NEXT revision:
+    installing it kills every earlier revision (H-03.2)."""
+    doc = {"network_lock": "testnet", "authorization": "none",
+           "revocation": True,
+           "max_file_bytes": DEFAULT_POLICY["max_file_bytes"],
+           "fee_cap_drops": dict(DEFAULT_POLICY["fee_cap_drops"]),
+           "plan_total_cap": dict(DEFAULT_POLICY["plan_total_cap"])}
+    return propose_policy(doc)
 
 def install_proposal(signature_hex):
     """Verify Mike's signature over the pending proposal and install it
     as the policy. This is the ONLY path that can make a mainnet lock
-    or raised caps effective."""
+    or raised caps effective. Revision rules (H-03.2): a revoked or
+    stale revision is refused, a different document at an already-
+    used revision is refused, an expired document is refused, and
+    replaying the currently installed document is an idempotent
+    no-op. (Residual: an attacker who can roll back ALL local state
+    — policy, state file and audit log together — defeats revision
+    tracking; see SECURITY.md.)"""
     key = load_policy_key()
     if key is None:
         raise Halt("no policy key installed — a signed policy cannot be "
@@ -262,21 +391,69 @@ def install_proposal(signature_hex):
                             signature_hex):
         raise Halt("signature does not verify against the installed policy "
                    "key for this proposal — NOT installed")
+    st = policy_state()
+    doc_sha = hashlib.sha256(canonical_json(new_policy)).hexdigest()
+    if doc_sha == st.get("current_policy_sha256"):
+        os.remove(pp)
+        audit("policy_install_noop", revision=new_policy.get("revision"),
+              note="identical policy already installed")
+        return new_policy
+    rev = new_policy.get("revision")
+    if not _is_int(rev):
+        raise Halt("the proposal carries no revision counter — v0.2.2 "
+                   "policies are revisioned; re-propose (H-03.2)")
+    if rev <= int(st["revoked_through"]):
+        raise Halt(f"policy revision {rev} has been REVOKED (revoked "
+                   f"through {st['revoked_through']}) — replay refused "
+                   f"(H-03.2)")
+    if rev < int(st["highest_revision"]):
+        raise Halt(f"stale policy revision {rev} — revision "
+                   f"{st['highest_revision']} was already installed; "
+                   f"replay refused (H-03.2)")
+    if rev == int(st["highest_revision"]) \
+            and doc_sha != st.get("highest_policy_sha256"):
+        raise Halt(f"a DIFFERENT policy already holds revision {rev} "
+                   f"— refusing (H-03.2)")
+    exp = _parse_ts(new_policy["expires_at"]) \
+        if new_policy.get("expires_at") else None
+    if exp is not None and datetime.now(timezone.utc) > exp:
+        raise Halt(f"the proposal EXPIRED at {new_policy['expires_at']} "
+                   f"— re-propose and re-sign (H-03.2)")
     save_policy_envelope(new_policy, signature=signature_hex,
                          key_id=key["key_id"])
     os.remove(pp)
+    st["highest_revision"] = rev
+    st["highest_policy_sha256"] = doc_sha
+    st["current_policy_sha256"] = doc_sha
+    if new_policy.get("revocation"):
+        st["revoked_through"] = max(int(st["revoked_through"]), rev - 1)
+    else:
+        st["last_authorized"] = {
+            "max_file_bytes": new_policy["max_file_bytes"],
+            "fee_cap_drops": dict(new_policy["fee_cap_drops"]),
+            "plan_total_cap": dict(new_policy["plan_total_cap"])}
+    _save_policy_state(st)
     audit("policy_installed", key_id=key["key_id"],
-          network_lock=new_policy.get("network_lock"))
+          network_lock=new_policy.get("network_lock"), revision=rev,
+          revocation=bool(new_policy.get("revocation")))
     return new_policy
 
 def relock():
     """Instant relock to testnet (safe direction — no signature needed;
-    an unsigned testnet policy can never authorize mainnet)."""
+    an unsigned testnet policy can never authorize mainnet). Relock
+    also REVOKES every signed revision installed so far (H-03.2):
+    without that, flipping the lock back by replaying the old signed
+    mainnet policy would resurrect it."""
     env = load_policy_envelope()
     policy = env["policy"]
     policy["network_lock"] = "testnet"
     save_policy_envelope(policy)   # signature dropped: lock is testnet
-    audit("network_read_only")
+    st = policy_state()
+    st["revoked_through"] = max(int(st["revoked_through"]),
+                                 int(st["highest_revision"]))
+    st["current_policy_sha256"] = None
+    _save_policy_state(st)
+    audit("network_read_only", revoked_through=st["revoked_through"])
     return policy
 
 def check_network_allowed(network, policy):
@@ -637,22 +814,85 @@ def load_plan_checked(h):
 def _approvals_file():
     return _path("approvals.json")
 
-def record_approval(h):
-    load_plan_checked(h)  # must exist, verify, and be schema-valid
+def record_approval(h, signature=None):
+    """Record the human's approval of one exact plan hash. TESTNET
+    plans keep the recorded chat approval. MAINNET plans require
+    more (Mike's v0.2.2 ruling): a policy-key signature over the
+    plan hash itself, made on the offline signing page — there is
+    no standing mainnet approval window, so every mainnet plan is
+    individually signed."""
+    env = load_plan_checked(h)  # must exist, verify, schema-valid
+    plan = env["plan"]
+    rec = {"approved_at": _now(),
+           "note": "recorded by inscribe-approve; the approval itself is the human's word in chat"}
+    if NETWORKS[plan["network"]]["mainnet"]:
+        if not signature:
+            raise Halt("mainnet plans require a policy-key signature "
+                       "over the plan hash (inscribe-approve "
+                       "--signature) — a recorded chat approval alone "
+                       "does not authorize a mainnet plan (v0.2.2)")
+        key = load_policy_key()
+        if key is None:
+            raise Halt("no policy key installed — cannot verify a "
+                       "mainnet plan signature")
+        if not _ed25519_verify(key["public_key_hex"],
+                                bytes.fromhex(h), signature):
+            raise Halt("the plan-hash signature does NOT verify "
+                       "against the installed policy key — approval "
+                       "NOT recorded")
+        rec.update({"signature": signature, "key_id": key["key_id"],
+                    "fingerprint": key_fingerprint(key["public_key_hex"])})
+    elif signature:
+        key = load_policy_key()
+        if key is not None:
+            if not _ed25519_verify(key["public_key_hex"],
+                                    bytes.fromhex(h), signature):
+                raise Halt("the plan-hash signature does NOT verify "
+                           "against the installed policy key — "
+                           "approval NOT recorded")
+            rec.update({"signature": signature,
+                        "key_id": key["key_id"],
+                        "fingerprint": key_fingerprint(
+                            key["public_key_hex"])})
     p = _approvals_file()
     approvals = json.load(open(p)) if os.path.exists(p) else {}
-    approvals[h] = {"approved_at": _now(),
-                    "note": "recorded by inscribe-approve; the approval itself is the human's word in chat"}
+    approvals[h] = rec
     with open(p, "w") as f:
         json.dump(approvals, f, indent=2)
-    audit("plan_approved", plan_hash=h)
-    return approvals[h]
+    audit("plan_approved", plan_hash=h,
+          signed=bool(rec.get("signature")),
+          fingerprint=rec.get("fingerprint"))
+    return rec
 
 def is_approved(h):
     p = _approvals_file()
     if not os.path.exists(p):
         return False
     return h in json.load(open(p))
+
+def verify_plan_approval_signature(h):
+    """Executor-side re-verification of a mainnet plan's recorded
+    signature against the anchored policy key. Returns the key
+    fingerprint for the run banner; raises Halt on any problem."""
+    p = _approvals_file()
+    approvals = json.load(open(p)) if os.path.exists(p) else {}
+    rec = approvals.get(h) or {}
+    if not rec.get("signature"):
+        raise Halt("mainnet plan has no recorded policy-key signature "
+                   "— approval requires inscribe-approve --signature "
+                   "(v0.2.2)")
+    key = load_policy_key()
+    if key is None:
+        raise Halt("no policy key installed — cannot verify the "
+                   "mainnet plan signature")
+    if rec.get("key_id") != key["key_id"]:
+        raise Halt("the plan was approved under a different policy "
+                   "key than the one installed — refusing")
+    if not _ed25519_verify(key["public_key_hex"], bytes.fromhex(h),
+                            rec["signature"]):
+        raise Halt("the recorded plan signature does NOT verify "
+                   "against the installed policy key — refusing")
+    return key_fingerprint(key["public_key_hex"])
 
 # ------------------------------------------------------------------ ledger IO
 def client_for(network):
@@ -1321,6 +1561,13 @@ def execute_plan(h, max_batches=None):
                    "its own per-plan authorization")
     if not is_approved(h):
         raise Halt(f"plan {h} has no recorded approval — inscribe-approve it first")
+    if NETWORKS[plan["network"]]["mainnet"]:
+        # per-plan mainnet signature, re-verified at run time; the
+        # fingerprint banner prints BEFORE any network gate so the
+        # human sees which key authorized this plan (v0.2.2)
+        fp = verify_plan_approval_signature(h)
+        print(f"mainnet plan signature verified — policy key "
+              f"fingerprint {fp} (check it against your paper backup)")
     policy, pinfo = effective_policy()
     check_network_allowed(plan["network"], policy)
     # --- re-derive everything from the actual file bytes (audit §2)

@@ -251,11 +251,37 @@ class TestH02Provenance(ExecutorBase):
         self.assertEqual(slot["chunks"][1], b"A" * 100)   # first wins
         self.assertEqual(slot["conflicts"], [1])          # conflict logged
 
+def _install_test_key(key_id="test-audit"):
+    """v0.2.2: the executor no longer generates policy keys — tests
+    generate a throwaway keypair locally (cryptography) and install
+    the PUBLIC half through the real ceremony function, exactly as
+    the offline signing page flow does."""
+    from cryptography.hazmat.primitives.asymmetric.ed25519 import (
+        Ed25519PrivateKey)
+    from cryptography.hazmat.primitives import serialization
+    sk = Ed25519PrivateKey.generate()
+    pub = sk.public_key().public_bytes(serialization.Encoding.Raw,
+                                       serialization.PublicFormat.Raw)
+    priv = sk.private_bytes(serialization.Encoding.Raw,
+                            serialization.PrivateFormat.Raw,
+                            serialization.NoEncryption())
+    if os.path.exists(core.policy_key_path()):
+        os.remove(core.policy_key_path())
+    rec = core.install_policy_key(pub.hex(), key_id,
+                                  core.key_fingerprint(pub.hex()))
+    return rec, priv.hex()
+
+def _sign(priv_hex, payload_bytes):
+    from cryptography.hazmat.primitives.asymmetric.ed25519 import (
+        Ed25519PrivateKey)
+    return Ed25519PrivateKey.from_private_bytes(
+        bytes.fromhex(priv_hex)).sign(payload_bytes).hex()
+
 class TestH03TrustBoundary(ExecutorBase):
     def test_H03_tampered_signed_policy_refused(self):
-        rec, priv = core.generate_policy_key("test-audit")
+        rec, priv = _install_test_key("test-audit")
         pol = json.loads(json.dumps(core.DEFAULT_POLICY))
-        sig = core.sign_policy_payload(priv, pol)
+        sig = _sign(priv, core.canonical_json(pol))
         core.save_policy_envelope(pol, signature=sig, key_id=rec["key_id"])
         eff, info = core.effective_policy()
         self.assertTrue(info["signed"])
@@ -400,7 +426,12 @@ class TestExecutionIntegrity(ExecutorBase):
         h = core.plan_hash(plan)
         with open(core._path("plans", h + ".json"), "w") as f:
             json.dump({"plan": plan, "plan_hash": h}, f)
-        core.record_approval(h)
+        # v0.2.2: a mainnet plan's approval needs a policy-key
+        # signature over the plan hash — install a throwaway test
+        # key and sign (the executor-level refusal must STILL fire
+        # before any of this matters at run time)
+        _rec, priv = _install_test_key()
+        core.record_approval(h, signature=_sign(priv, bytes.fromhex(h)))
         with mock.patch.object(core, "client_for",
                                side_effect=AssertionError("no RPC allowed")):
             with self.assertRaises(core.Halt) as cm:

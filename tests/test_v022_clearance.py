@@ -459,5 +459,256 @@ class TestXMDL2Consistency(ExecutorBase):
             xi.join_chunks({}, man, max_blob_bytes=26214400 + 16)
         self.assertIn("missing chunks", str(cm.exception))
 
+def _throwaway_keypair():
+    from cryptography.hazmat.primitives.asymmetric.ed25519 import (
+        Ed25519PrivateKey)
+    from cryptography.hazmat.primitives import serialization
+    sk = Ed25519PrivateKey.generate()
+    pub = sk.public_key().public_bytes(serialization.Encoding.Raw,
+                                       serialization.PublicFormat.Raw)
+    priv = sk.private_bytes(serialization.Encoding.Raw,
+                            serialization.PrivateFormat.Raw,
+                            serialization.NoEncryption())
+    return pub.hex(), priv.hex()
+
+def _sign_hex(priv_hex, payload_bytes):
+    from cryptography.hazmat.primitives.asymmetric.ed25519 import (
+        Ed25519PrivateKey)
+    return Ed25519PrivateKey.from_private_bytes(
+        bytes.fromhex(priv_hex)).sign(payload_bytes).hex()
+
+class TestTrustAnchor(ExecutorBase):
+    """SOL scenario 3 + H-03.2/H-03.3: the human trust anchor,
+    revision/revocation, clamp ceiling, per-plan mainnet signature."""
+
+    def setUp(self):
+        super().setUp()
+        # clean policy slate per test (shared home): default unsigned
+        # policy, no key, no revision state, no approvals/proposals
+        core.save_policy_envelope(
+            json.loads(json.dumps(core.DEFAULT_POLICY)))
+        for name in ("policy_state.json", "policy_key.json",
+                     "policy.proposal.json", "approvals.json"):
+            p = core._path(name)
+            if os.path.exists(p):
+                os.remove(p)
+
+    def _install_key(self, key_id="test-anchor"):
+        pub, priv = _throwaway_keypair()
+        rec = core.install_policy_key(pub, key_id,
+                                      core.key_fingerprint(pub))
+        return rec, priv
+
+    def _propose_and_install(self, doc, priv):
+        pp, _h = core.propose_policy(doc)
+        signed_doc = json.load(open(pp))["policy"]
+        sig = _sign_hex(priv, core.canonical_json(signed_doc))
+        return core.install_proposal(sig), signed_doc, sig
+
+    def test_install_wrong_fingerprint_refused(self):
+        pub, _priv = _throwaway_keypair()
+        with self.assertRaises(core.Halt):
+            core.install_policy_key(pub, "test-anchor",
+                                    "0000 0000 0000 0000 0000 0000 "
+                                    "0000 0000")
+        self.assertFalse(os.path.exists(core.policy_key_path()))
+
+    def test_key_file_swap_refused_by_anchor(self):
+        rec, _priv = self._install_key()
+        pub2, _ = _throwaway_keypair()
+        swapped = dict(rec)
+        swapped["public_key_hex"] = pub2
+        swapped["fingerprint"] = core.key_fingerprint(pub2)
+        with open(core.policy_key_path(), "w") as f:
+            json.dump(swapped, f)
+        with self.assertRaises(core.Halt) as cm:
+            core.load_policy_key()
+        self.assertIn("install ceremony", str(cm.exception))
+
+    def test_replay_after_relock_refused(self):
+        _rec, priv = self._install_key()
+        doc = json.loads(json.dumps(core.DEFAULT_POLICY))
+        doc["network_lock"] = "mainnet"
+        installed, signed_doc, sig = self._propose_and_install(doc, priv)
+        eff, info = core.effective_policy()
+        self.assertTrue(info["signed"])
+        self.assertEqual(eff["network_lock"], "mainnet")
+        core.relock()
+        # replay: present the old signed document again
+        pp = core._path("policy.proposal.json")
+        with open(pp, "w") as f:
+            json.dump({"policy": signed_doc}, f)
+        with self.assertRaises(core.Halt) as cm:
+            core.install_proposal(sig)
+        self.assertIn("REVOKED", str(cm.exception))
+
+    def test_revocation_kills_earlier_revisions(self):
+        _rec, priv = self._install_key()
+        doc = json.loads(json.dumps(core.DEFAULT_POLICY))
+        doc["fee_cap_drops"]["xrpl"] = 200
+        _inst, signed_doc, sig = self._propose_and_install(doc, priv)
+        # revocation (next revision) installs and kills revision 1
+        pp, _h = core.propose_revocation()
+        rev_doc = json.load(open(pp))["policy"]
+        core.install_proposal(
+            _sign_hex(priv, core.canonical_json(rev_doc)))
+        st = core.policy_state()
+        self.assertEqual(st["revoked_through"], 1)
+        pp = core._path("policy.proposal.json")
+        with open(pp, "w") as f:
+            json.dump({"policy": signed_doc}, f)
+        with self.assertRaises(core.Halt):
+            core.install_proposal(sig)
+        # and the system still accepts a FRESH policy afterwards
+        doc2 = json.loads(json.dumps(core.DEFAULT_POLICY))
+        self._propose_and_install(doc2, priv)
+        self.assertEqual(core.policy_state()["highest_revision"], 3)
+
+    def test_unsigned_clamp_uses_last_authorized(self):
+        _rec, priv = self._install_key()
+        doc = json.loads(json.dumps(core.DEFAULT_POLICY))
+        doc["fee_cap_drops"]["xrpl"] = 200      # Mike authorizes 200
+        self._propose_and_install(doc, priv)
+        pol = json.loads(json.dumps(core.DEFAULT_POLICY))
+        pol["fee_cap_drops"]["xrpl"] = 99999    # unsigned loosening
+        core.save_policy_envelope(pol)
+        eff, info = core.effective_policy()
+        self.assertTrue(info["clamped"])
+        self.assertEqual(eff["fee_cap_drops"]["xrpl"], 200)
+        pol["fee_cap_drops"]["xrpl"] = 150      # tightening is fine
+        core.save_policy_envelope(pol)
+        eff, _info = core.effective_policy()
+        self.assertEqual(eff["fee_cap_drops"]["xrpl"], 150)
+
+    def test_expired_policy_refused(self):
+        _rec, priv = self._install_key()
+        doc = json.loads(json.dumps(core.DEFAULT_POLICY))
+        doc["expires_at"] = "2020-01-01T00:00:00+00:00"
+        pp, _h = core.propose_policy(doc)
+        signed_doc = json.load(open(pp))["policy"]
+        sig = _sign_hex(priv, core.canonical_json(signed_doc))
+        with self.assertRaises(core.Halt) as cm:
+            core.install_proposal(sig)
+        self.assertIn("EXPIRED", str(cm.exception))
+
+    def test_mainnet_plan_signature_gate(self):
+        _rec, priv = self._install_key()
+        doc = json.loads(json.dumps(core.DEFAULT_POLICY))
+        doc["network_lock"] = "mainnet"
+        self._propose_and_install(doc, priv)
+        env, _ = self._plan(os.urandom(100), approve=False)
+        plan = json.loads(json.dumps(env["plan"]))
+        plan["network"] = "xrpl-mainnet"
+        h = core.plan_hash(plan)
+        with open(core._path("plans", h + ".json"), "w") as f:
+            json.dump({"plan": plan, "plan_hash": h}, f)
+        # no signature -> refused; wrong signature -> refused
+        with self.assertRaises(core.Halt):
+            core.record_approval(h)
+        with self.assertRaises(core.Halt):
+            core.record_approval(h, signature="00" * 64)
+        sig = _sign_hex(priv, bytes.fromhex(h))
+        rec = core.record_approval(h, signature=sig)
+        self.assertEqual(rec["fingerprint"],
+                         core.key_fingerprint(
+                             core.load_policy_key()["public_key_hex"]))
+        # executor re-verifies and prints the banner BEFORE the
+        # test-mode mainnet refusal fires
+        import contextlib, io
+        buf = io.StringIO()
+        with contextlib.redirect_stdout(buf):
+            with self.assertRaises(core.Halt) as cm:
+                core.execute_plan(h)
+        self.assertIn("signature verified", buf.getvalue())
+        self.assertIn("TEST MODE", str(cm.exception))
+
+_NODE_DRIVER = r"""
+const ED = require(process.argv[2]);
+const input = JSON.parse(require("fs").readFileSync(0, "utf8"));
+const kp = ED.keypairFromSeed(input.seed_hex);
+const out = {
+  public_key_hex: kp.publicKeyHex,
+  fingerprint: ED.fingerprint(kp.publicKeyHex),
+  canonical_policy_hex: ED.canonicalJsonHex(input.policy),
+  sig_policy: ED.signPolicy(input.seed_hex, input.policy),
+  sig_plan: ED.signPlanHash(input.seed_hex, input.plan_hash_hex),
+  verify_python_policy_sig: ED.verify(kp.publicKeyHex,
+      ED.canonicalJsonHex(input.policy), input.python_sig_policy),
+  verify_python_plan_sig: ED.verify(kp.publicKeyHex,
+      input.plan_hash_hex, input.python_sig_plan),
+  sha256_abc: ED.sha256Hex("616263"),
+  sha512_abc: ED.sha512Hex("616263")
+};
+console.log(JSON.stringify(out));
+"""
+
+@unittest.skipUnless(os.environ.get("PATH") and
+                     __import__("shutil").which("node"),
+                     "node not available")
+class TestPolicyPageInterop(unittest.TestCase):
+    """SOL scenario 8: the offline signing page's pure-JS Ed25519
+    must interoperate with the executor's Python cryptography —
+    keypairs, policy signatures, plan-hash signatures, canonical
+    JSON bytes and the fingerprint format."""
+
+    def test_page_executor_interop_vectors(self):
+        import re, subprocess
+        from cryptography.hazmat.primitives.asymmetric.ed25519 import (
+            Ed25519PrivateKey, Ed25519PublicKey)
+        from cryptography.exceptions import InvalidSignature
+        page = os.path.join(os.path.dirname(__file__), "..",
+                            "tools", "policy_key_page.html")
+        html = open(page).read()
+        m = re.search(r'<script id="ed25519-core">(.*?)</script>',
+                      html, re.S)
+        self.assertIsNotNone(m, "page has no ed25519-core script")
+        tmp = tempfile.mkdtemp(prefix="inscribe-interop-")
+        core_js = os.path.join(tmp, "core.js")
+        with open(core_js, "w") as f:
+            f.write(m.group(1))
+        driver = os.path.join(tmp, "driver.js")
+        with open(driver, "w") as f:
+            f.write(_NODE_DRIVER)
+        seed = os.urandom(32)
+        sk = Ed25519PrivateKey.from_private_bytes(seed)
+        from cryptography.hazmat.primitives import serialization
+        pub = sk.public_key().public_bytes(
+            serialization.Encoding.Raw, serialization.PublicFormat.Raw)
+        policy = {"network_lock": "mainnet", "revision": 7,
+                  "fee_cap_drops": {"xrpl": 100, "xahau": 5000},
+                  "note": "interop ✓ vector"}
+        plan_hash = hashlib.sha256(b"a plan").hexdigest()
+        payload = {
+            "seed_hex": seed.hex(), "policy": policy,
+            "plan_hash_hex": plan_hash,
+            "python_sig_policy": sk.sign(
+                core.canonical_json(policy)).hex(),
+            "python_sig_plan": sk.sign(bytes.fromhex(plan_hash)).hex()}
+        out = json.loads(subprocess.run(
+            ["node", driver, core_js], input=json.dumps(payload),
+            capture_output=True, text=True, check=True).stdout)
+        # same seed -> same keypair, both directions verify
+        self.assertEqual(out["public_key_hex"], pub.hex())
+        self.assertEqual(out["fingerprint"],
+                         core.key_fingerprint(pub.hex()))
+        self.assertEqual(out["canonical_policy_hex"],
+                         core.canonical_json(policy).hex())
+        Ed25519PublicKey.from_public_bytes(pub).verify(
+            bytes.fromhex(out["sig_policy"]), core.canonical_json(policy))
+        Ed25519PublicKey.from_public_bytes(pub).verify(
+            bytes.fromhex(out["sig_plan"]), bytes.fromhex(plan_hash))
+        self.assertTrue(out["verify_python_policy_sig"])
+        self.assertTrue(out["verify_python_plan_sig"])
+        self.assertEqual(out["sha256_abc"],
+                         hashlib.sha256(b"abc").hexdigest())
+        self.assertEqual(out["sha512_abc"],
+                         hashlib.sha512(b"abc").hexdigest())
+        # and a tampered page signature must NOT verify in Python
+        bad = bytearray(bytes.fromhex(out["sig_policy"]))
+        bad[0] ^= 1
+        with self.assertRaises(InvalidSignature):
+            Ed25519PublicKey.from_public_bytes(pub).verify(
+                bytes(bad), core.canonical_json(policy))
+
 if __name__ == "__main__":
     unittest.main()

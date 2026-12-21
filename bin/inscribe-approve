@@ -10,13 +10,21 @@ import inscribe_core as core
 def main():
     ap = argparse.ArgumentParser(prog="inscribe-approve")
     ap.add_argument("plan_hash")
+    ap.add_argument("--signature", default=None,
+                    help="policy-key signature (hex) over the plan hash, "
+                         "made on the offline signing page — REQUIRED "
+                         "for mainnet plans (v0.2.2)")
     args = ap.parse_args()
     try:
-        rec = core.record_approval(args.plan_hash)
+        rec = core.record_approval(args.plan_hash,
+                                   signature=args.signature)
     except core.Halt as e:
         print(f"APPROVAL REFUSED: {e}")
         return 1
     print(f"approval recorded for plan {args.plan_hash} at {rec['approved_at']}")
+    if rec.get("signature"):
+        print(f"plan signature verified — policy key fingerprint "
+              f"{rec['fingerprint']}")
     return 0
 
 if __name__ == "__main__":

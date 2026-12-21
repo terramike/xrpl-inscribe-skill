@@ -6,12 +6,20 @@ Subcommands:
   wallet-create [--network N]  generate a per-network inscription wallet
                                (seed shown ONCE)
   status                       lock state, policy signature state, wallets
-  policy-keygen [--key-id ID]  install a policy PUBLIC key in this home;
-                               the private key is shown ONCE and never
-                               stored here (Mike keeps it; see SECURITY.md)
+  policy-key-install --public-key HEX --key-id ID [--confirm-fingerprint FP]
+                               install a policy PUBLIC key generated on
+                               Mike's own device with the offline signing
+                               page (tools/policy_key_page.html); the
+                               ceremony displays the key fingerprint and
+                               requires it to be confirmed against the
+                               paper backup. The executor NEVER generates
+                               policy keys (H-03.1)
   policy-propose [caps...]     write a pending policy proposal — the agent
                                may propose, only Mike's signature installs
   policy-install --signature S verify + install the pending proposal
+  policy-revoke-propose        write a signed-revocation proposal (kills
+                               every earlier policy revision once signed
+                               and installed)
   live                         propose a signed go-live (lock -> mainnet)
   live --signature S           install a signed go-live authorization
   read-only                    relock to testnet instantly (safe direction)
@@ -45,9 +53,14 @@ def cmd_status(_args):
     if key:
         print(f"policy key:   {key['key_id']} (public key installed; "
               f"private key is human-held)")
+        print(f"fingerprint:  {core.key_fingerprint(key['public_key_hex'])}"
+              f"  (check against the paper backup)")
     else:
         print("policy key:   (none installed — unsigned/legacy policy mode; "
               "mainnet cannot be authorized)")
+    st = core.policy_state()
+    print(f"policy state: highest revision {st['highest_revision']}, "
+          f"revoked through {st['revoked_through']}")
     try:
         policy, pinfo = core.effective_policy()
         state = "SIGNED" if pinfo.get("signed") else \
@@ -66,20 +79,47 @@ def cmd_status(_args):
             print(f"wallet[{net}]: (none)")
     return 0
 
-def cmd_policy_keygen(args):
+def cmd_policy_key_install(args):
     key_id = args.key_id or ("test-key" if core.test_mode() else "mike-policy-1")
     if core.test_mode() and not key_id.startswith("test-"):
         key_id = "test-" + key_id
+    pub = args.public_key.strip().lower()
     try:
-        rec, priv_hex = core.generate_policy_key(key_id)
+        fp = core.key_fingerprint(pub)
+    except Exception:
+        print("REFUSED: --public-key is not valid hex"); return 1
+    print(f"installing policy public key '{key_id}'")
+    print(f"key fingerprint: {fp}")
+    print("This fingerprint must match the one on your PAPER BACKUP of "
+          "the key (generated on your own device with "
+          "tools/policy_key_page.html). If it differs, STOP — the key "
+          "may have been substituted.")
+    confirm = args.confirm_fingerprint
+    if not confirm:
+        confirm = input("type the fingerprint from your paper backup "
+                        "to confirm: ").strip()
+    try:
+        rec = core.install_policy_key(pub, key_id, confirm)
     except core.Halt as e:
         print(f"REFUSED: {e}"); return 1
-    print(f"policy public key installed: {rec['key_id']}")
-    print(f"public key: {rec['public_key_hex']}")
-    print("\n*** POLICY PRIVATE KEY — shown ONCE, never stored on this machine ***")
-    print(f"private key (hex): {priv_hex}")
-    print("Keep it in YOUR password manager / on paper. Whoever holds it "
-          "can authorize policy changes and go-live; the agent cannot.")
+    print(f"policy key installed: {rec['key_id']} — fingerprint "
+          f"{rec['fingerprint']}")
+    print("The executor displays this fingerprint at every signing "
+          "ceremony. The private key never touches this machine.")
+    return 0
+
+def cmd_policy_revoke_propose(args):
+    try:
+        pp, h = core.propose_revocation()
+    except core.Halt as e:
+        print(f"REFUSED: {e}"); return 1
+    print(f"revocation proposal written: {pp}")
+    print(f"proposal policy (canonical) hash: {h}")
+    print("Sign it on the offline signing page "
+          "(tools/policy_key_page.html, policy mode), then install:")
+    print("  inscribe-run policy-install --signature <sig-hex>")
+    print("Once installed, every policy revision before it is dead — "
+          "replaying an old signed mainnet policy will be refused.")
     return 0
 
 def _propose(args, lock=None):
@@ -113,10 +153,10 @@ def _propose(args, lock=None):
         print(f"REFUSED: {e}"); return 1
     print(f"proposal written: {pp}")
     print(f"proposal policy (canonical) hash: {h}")
-    print("This proposal has NO effect until Mike signs it. Signing:")
-    print("  python3 tools/policy_sign.py --key-file <mike-key.json> "
-          "--payload " + pp)
-    print("then install with:")
+    print("This proposal has NO effect until Mike signs it. Signing: "
+          "open tools/policy_key_page.html on your own device "
+          "(offline), choose policy mode, and sign the proposal file's "
+          "policy object; then install with:")
     print("  inscribe-run policy-install --signature <sig-hex>")
     print("\nproposal contents:")
     print(json.dumps(new, indent=2, sort_keys=True))
@@ -147,7 +187,8 @@ def cmd_live(args):
         print("REFUSED: no policy key is installed in this home. Go-live "
               "requires a signed authorization from Mike's human-held "
               "policy key (H-03). Run the policy-key ceremony first "
-              "(policy-keygen), then retry.")
+              "(policy-key-install with a key generated on your own "
+              "device via tools/policy_key_page.html), then retry.")
         return 1
     print("GOING LIVE changes exactly this:")
     print("  - mainnet networks become usable (per-plan approval STILL "
@@ -181,8 +222,13 @@ def main():
     p = sub.add_parser("wallet-create"); p.set_defaults(fn=cmd_wallet_create)
     p.add_argument("--network", default="xrpl-testnet", choices=list(core.NETWORKS))
     p = sub.add_parser("status"); p.set_defaults(fn=cmd_status)
-    p = sub.add_parser("policy-keygen"); p.set_defaults(fn=cmd_policy_keygen)
+    p = sub.add_parser("policy-key-install")
+    p.set_defaults(fn=cmd_policy_key_install)
+    p.add_argument("--public-key", required=True)
     p.add_argument("--key-id", default=None)
+    p.add_argument("--confirm-fingerprint", default=None)
+    p = sub.add_parser("policy-revoke-propose")
+    p.set_defaults(fn=cmd_policy_revoke_propose)
     p = sub.add_parser("policy-propose"); p.set_defaults(fn=cmd_policy_propose)
     p.add_argument("--max-file-bytes", type=int, default=None)
     p.add_argument("--fee-cap-xrpl", type=int, default=None)
