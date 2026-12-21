@@ -35,6 +35,15 @@ itself — autopilot; the agent handles inscription end to end.
    full 25 MB Xahau run at the measured size-scaled fee (~92 XAH)
    nearly reaches the plan cap — the cap is a real constraint there,
    not decoration.
-4. Release scope — testnet-first vs a mainnet unlock ceremony.
+4. **Release scope — MAINNET FROM DAY ONE, behind a typed go-live
+   ceremony (Mike, 2026-12-21).** Like the core skill: the network
+   lock starts on testnet; `live` prints exactly what changes and
+   requires typing `go live` to flip it; no flag, env var, or config
+   edit can bypass the ceremony. Per-plan approval (Gap 1) applies on
+   every network, mainnet included — go-live unlocks the *network*,
+   never a specific spend. Runtime guard carried from the fee work:
+   Xahau mainnet memo-fee behavior is unverified, so the plan builder
+   must price from the size-aware fee model and the executor halts if
+   the network's actual required fee would exceed the approved plan.
 5. Failure / resume behavior for partial inscriptions.
 6. Encrypt-before-inscribe option (memos are public forever).
