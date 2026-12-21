@@ -64,3 +64,16 @@ itself — autopilot; the agent handles inscription end to end.
 
 The build spec written from these rulings is
 `docs/AUTOPILOT-SPEC.md`. Building it is a separate step.
+
+## v0.2.1 fix-round rulings (SOL audit HOLD, 2026-12-21)
+
+Mike green-lit all fixes from the SOL audit
+(`docs/audits/SOL-AUDIT-V020-2026-12-21.md`) and ruled the two open
+design forks:
+
+1. **Fee model — APPROVED FEE BAND (Mike, 2026-12-21).** The plan
+   states a per-tx fee MAX and the worst-case total; Mike's approval
+   binds the worst case. The executor may escalate a struggling
+   transaction up to the band max, never past it, and enforces the
+   cumulative budget BEFORE every signature (H-01). Any requirement
+   above the band max halts the run and needs a fresh plan.
