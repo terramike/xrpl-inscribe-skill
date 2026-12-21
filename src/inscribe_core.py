@@ -846,11 +846,14 @@ def _analyze(entries, plan, payloads):
     failures, and duplicates alike (§3)."""
     model_id = bytes.fromhex(plan["file_sha256"])[:16]
     by_model = collect_chunks(entries, plan["wallet"])
-    slot = by_model.get(model_id.hex()) or {"manifest": None, "chunks": {},
-                                            "conflicts": []}
+    slot = by_model.get(model_id.hex()) or {"manifest": None, "manifests": [],
+                                            "chunks": {}, "conflicts": []}
     landed = set()
-    if slot["manifest"] is not None \
-            and canonical_json(slot["manifest"]) == payloads[0][HEADER_LEN:]:
+    # chunk 0 counts only if a collected manifest matches the approved
+    # plan's manifest payload byte-for-byte (a sibling XMDL/1 manifest
+    # for the same content does NOT satisfy an XMDL/2 plan, or v.v.)
+    if any(canonical_json(m) == payloads[0][HEADER_LEN:]
+           for m in slot.get("manifests", [])):
         landed.add(0)
     for idx, data in slot["chunks"].items():
         if 0 < idx < len(payloads) and data == payloads[idx][HEADER_LEN:]:
@@ -1222,16 +1225,20 @@ def fetch_inscription(network, account, identifier, outfile,
     provenance checks (H-02) and strict XMDL validation (§6). The
     reconstruction is verified against the trusted identifier; an
     account scan alone is never sufficient evidence."""
-    from xrpl_inscribe import join_chunks
+    from xrpl_inscribe import join_chunks, select_manifest
     ident = parse_identifier(identifier)
     c = client_for(network)
     entries = scan_history(c, account)
     by_model = collect_chunks(entries, account)
     slot = by_model.get(ident["model_id"].hex())
-    if slot is None or slot["manifest"] is None:
+    if slot is None or not slot.get("manifests"):
         raise Halt("no provenance-valid XMDL manifest from that account for "
                    "that identifier (foreign-account memos are ignored)")
-    manifest = slot["manifest"]
+    manifest = select_manifest(slot, sha256=ident["sha256"],
+                               manifest_sha256=ident["manifest_sha256"])
+    if manifest is None:
+        raise Halt("no manifest in that account's history matches the "
+                   "trusted identifier")
     validate_manifest(manifest, max_file_bytes=max_file_bytes)
     if ident["sha256"] and manifest["sha256"] != ident["sha256"]:
         raise Halt("manifest content hash does not match the trusted identifier")

@@ -216,12 +216,20 @@ def is_provenance_valid(entry, origin_account):
 
 def collect_chunks(entries, origin_account, max_total=ABS_MAX_CHUNKS):
     """Scan account_tx entries -> {model_id_hex: {"manifest": dict|None,
-    "chunks": {index: data}, "conflicts": [index...]}}.
+    "manifests": [dict...], "chunks": {index: data},
+    "conflicts": [index...]}}.
 
     Only provenance-valid chunks are considered (H-02). Conflicting
-    duplicates (same model+index, different bytes) resolve
+    duplicate DATA chunks (same model+index, different bytes) resolve
     deterministically: the FIRST validated occurrence in ledger order
     wins; later conflicts are recorded, never silently merged (§6).
+
+    Manifests are different: one model_id can legitimately carry
+    several DISTINCT manifests — e.g. an XMDL/1 and an XMDL/2
+    inscription of the same content share the model_id and every data
+    chunk, differing only in chunk 0. All distinct manifests are kept
+    (ledger order); callers select by trusted identifier / exact
+    payload match. "manifest" holds the first for convenience.
     Entries must be passed in ledger order (oldest first)."""
     by_model = {}
     for e in entries:
@@ -238,17 +246,18 @@ def collect_chunks(entries, origin_account, max_total=ABS_MAX_CHUNKS):
             except Exception:
                 continue
             slot = by_model.setdefault(u["model_id"].hex(),
-                                       {"manifest": None, "chunks": {},
-                                        "conflicts": []})
+                                       {"manifest": None, "manifests": [],
+                                        "chunks": {}, "conflicts": []})
             if u["index"] == 0:
                 try:
                     man = json.loads(u["data"].decode("utf-8"))
                 except Exception:
                     continue
+                if all(canonical_json(man) != canonical_json(x)
+                       for x in slot["manifests"]):
+                    slot["manifests"].append(man)
                 if slot["manifest"] is None:
                     slot["manifest"] = man
-                elif canonical_json(slot["manifest"]) != canonical_json(man):
-                    slot["conflicts"].append(0)
             else:
                 prev = slot["chunks"].get(u["index"])
                 if prev is None:
@@ -256,6 +265,22 @@ def collect_chunks(entries, origin_account, max_total=ABS_MAX_CHUNKS):
                 elif prev != u["data"]:
                     slot["conflicts"].append(u["index"])
     return by_model
+
+def select_manifest(slot, sha256=None, manifest_sha256=None):
+    """Pick the manifest a trusted identifier refers to from a slot's
+    distinct manifests. Returns None if none matches. With no
+    discriminator, prefers XMDL/2, then ledger order."""
+    mans = slot.get("manifests") or ([slot["manifest"]] if slot.get("manifest") else [])
+    if manifest_sha256:
+        for m in mans:
+            if m.get("manifest_sha256") == manifest_sha256:
+                return m
+        return None
+    cands = [m for m in mans if sha256 is None or m.get("sha256") == sha256]
+    if not cands:
+        return None
+    cands.sort(key=lambda m: 0 if m.get("format") == "XMDL/2" else 1)
+    return cands[0]
 
 def validated_fees_for_model(entries, origin_account, model_id16):
     """Actual fees (drops) charged by ALL validated txs from the origin
@@ -370,10 +395,14 @@ def cmd_fetch(args):
     print(f"scanned {len(txs)} txs from {args.account} on {args.network}")
     by_model = collect_chunks(txs, args.account)
     slot = by_model.get(want_mid.hex())
-    if slot is None or slot["manifest"] is None:
+    if slot is None or not slot["manifests"]:
         raise SystemExit("no provenance-valid XMDL manifest from that account "
                          "for that identifier (foreign-account memos are ignored)")
-    manifest = slot["manifest"]
+    manifest = select_manifest(slot, sha256=want_sha,
+                                manifest_sha256=want_man)
+    if manifest is None:
+        raise SystemExit("no manifest in that account's history matches the "
+                         "trusted identifier")
     validate_manifest(manifest)
     if want_sha and manifest["sha256"] != want_sha:
         raise SystemExit("manifest content hash does not match the trusted identifier")

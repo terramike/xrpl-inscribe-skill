@@ -192,6 +192,31 @@ class TestResumeDiff(_Base):
         landed3, _, _ = core._analyze(txs3, plan, payloads)
         self.assertEqual(landed3, {0, 1, 3})
 
+    def test_mixed_version_manifests(self):
+        # live-drill finding (v0.2.1 drill A): an XMDL/1 and an XMDL/2
+        # inscription of the SAME content share model_id + data chunks;
+        # the v1 manifest must not satisfy a v2 plan's chunk 0 (or v.v.)
+        from xrpl_inscribe import build_chunks, build_chunks_v2, MEMO_TYPE
+        blob = os.urandom(2000)
+        p1, m1 = build_chunks(blob, "f.bin")
+        p2, m2 = build_chunks_v2(blob, "f.bin")
+        self.assertEqual(m1["sha256"], m2["sha256"])
+        plan = {"file_sha256": m2["sha256"], "wallet": "rOrigin"}
+        def entry(payload):
+            return {"validated": True,
+                    "meta": {"TransactionResult": "tesSUCCESS"},
+                    "tx_json": {"Account": "rOrigin",
+                                "TransactionType": "AccountSet", "Fee": "12",
+                                "Memos": [{"Memo": {
+                                    "MemoType": MEMO_TYPE.encode().hex().upper(),
+                                    "MemoData": payload.hex().upper()}}]}}
+        txs = [entry(p1[0])] + [entry(p) for p in p2[1:]]
+        landed, _, _ = core._analyze(txs, plan, p2)
+        self.assertEqual(landed, set(range(1, len(p2))))   # no chunk 0 yet
+        txs.append(entry(p2[0]))
+        landed, _, _ = core._analyze(txs, plan, p2)
+        self.assertEqual(landed, set(range(len(p2))))      # now complete
+
 class TestNetworkLock(_Base):
     def test_lock_gate(self):
         pol = json.loads(json.dumps(core.DEFAULT_POLICY))
