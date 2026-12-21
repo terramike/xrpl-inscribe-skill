@@ -1,0 +1,36 @@
+{
+  "name": "XRPL-Inscribe - Genesis Reconstruction Card",
+  "description": "XRPL-INSCRIBE: RECONSTRUCTION CARD\nA tool for writing files onto the XRP Ledger is itself inscribed on the ledger. This card tells you how to rebuild it. No server, no permission - the ledger is the archive.\nACCOUNT (XRPL mainnet): rMRAQq9hF5SizzQnTgf1TGHtCeppcZTX6i\nScan that account's AccountSet transactions. Chunks are memos with MemoType \"M1\".\nEach MemoData = 61-byte header + data:\nbytes 0-3 \"XMDL\" | byte 4 version (2) | bytes 5-8 chunk number (big-endian) | bytes 9-12 total chunks | bytes 13-28 model id | bytes 29-60 SHA-256 of this chunk's data | bytes 61+ data (up to 954 bytes).\nChunk 0's data is a JSON manifest: file name, size, full-file SHA-256.\nTO REBUILD: take one inscription (the manifest names it), collect its chunks, sort by chunk number, strip the headers, concatenate the data, verify SHA-256 matches the manifest.\nINSCRIPTION 1 - SKILL.md (the instructions):\n1e71be14067da6e8639ca39bc1db3f897266f3bedf61c979ebbc4c5cd8757098:44f7db105579e053cd017b13bd8909bffd4434388f8b3e4600018a1e6b1e7983\nINSCRIPTION 2 - FULL SOURCE (.tar.gz, the tool itself):\n940040bb88df18190bbc79f6f40fbb686234b440debd7335e4c786f3bab84cf9:61aca5496879528f3b5b89d0dc805228dbaf595503421d6411f89a2737646b51\nEasiest path: rebuild inscription 2, unpack it, and use its fetch command for everything else. Or do it by hand from any full-history XRPL node.\n\n\nThis NFT is the starting point for the xrpl-inscribe collection. The card's QR code opens the instructions file on IPFS; the full instructions are also in this metadata in plain text, and the tool itself is inscribed on the ledger at the archive account. Source: https://github.com/terramike/xrpl-inscribe-skill",
+  "image": "ipfs://bafkreicsrrzm7ypy4rdbrpytdj5knb6flbcbxgs263sl3va7jvxbddzony",
+  "external_url": "https://github.com/terramike/xrpl-inscribe-skill",
+  "attributes": [
+    {
+      "trait_type": "Network",
+      "value": "XRPL Mainnet"
+    },
+    {
+      "trait_type": "Archive Account",
+      "value": "rMRAQq9hF5SizzQnTgf1TGHtCeppcZTX6i"
+    },
+    {
+      "trait_type": "Instructions (IPFS)",
+      "value": "bafkreieyh2otsred5hjobgxgqtmrfyewke3qxjv3cmy4b5yxhilnz6zuv4"
+    },
+    {
+      "trait_type": "Inscription 1 (SKILL.md)",
+      "value": "1e71be14067da6e8639ca39bc1db3f897266f3bedf61c979ebbc4c5cd8757098:44f7db105579e053cd017b13bd8909bffd4434388f8b3e4600018a1e6b1e7983"
+    },
+    {
+      "trait_type": "Inscription 2 (Full Source)",
+      "value": "940040bb88df18190bbc79f6f40fbb686234b440debd7335e4c786f3bab84cf9:61aca5496879528f3b5b89d0dc805228dbaf595503421d6411f89a2737646b51"
+    },
+    {
+      "trait_type": "Tool Version",
+      "value": "0.2.2-simple"
+    },
+    {
+      "trait_type": "Edition",
+      "value": "Genesis - 1 of 1 (card v2: URL QR; v1 burned pre-announcement - its plain-text QR was refused by phone cameras)"
+    }
+  ]
+}
