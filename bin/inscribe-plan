@@ -28,14 +28,14 @@ def main():
             print("note: unsigned policy under an installed policy key — "
                   "caps clamped to built-in defaults")
         pw = core.get_passphrase() if args.encrypt else None
-        created_seq = None
         try:
             c = core.client_for(args.network)
             created_seq = core.server_info(c)["validated_ledger"]["seq"]
-        except Exception:
-            print("note: could not read the current ledger sequence; the "
-                  "plan carries no history floor (resume coverage check "
-                  "will be skipped for this plan)")
+        except Exception as e:
+            print(f"PLAN REFUSED: could not read the current ledger "
+                  f"sequence from {args.network} ({e}) — plans must "
+                  f"record created_ledger_seq (H-04)")
+            return 1
         env = core.build_plan(args.file, args.network, policy,
                               encrypt=args.encrypt, passphrase=pw,
                               description=args.description,
