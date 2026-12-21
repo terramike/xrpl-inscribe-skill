@@ -148,3 +148,13 @@ Mike green-lit all v0.2.2 fixes and ruled his parts:
    remains a signed policy with revision counter + signed
    revocation, closing the H-03.2 replay hole; testnet approvals
    keep the recorded chat-word model.)
+3. **Key birthplace — OFFLINE HTML PAGE (Mike, 2026-12-21).** One
+   self-contained file, zero installs, zero network: pure-JS
+   Ed25519 inside the page (no WebCrypto dependency). It generates
+   the production keypair on Mike's device, displays the private
+   key once for custody (Ruling 3 of the release interview), and
+   serves as his signing desk for policies, revocations, and
+   mainnet plan hashes. Python-helper-only and ship-both were
+   offered and declined.
+
+## v0.2.2 interview status: CLOSED 2026-12-21 — all three parts ruled.
