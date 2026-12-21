@@ -73,11 +73,12 @@ Xahau is an XRPL-protocol fork, and the same trick ports:
 - Same AccountSet + Memo shape, same memo ceiling: **1,015 B validated
   `tesSUCCESS`, 1,016 B rejected** with the identical message
   (Xahau testnet, NetworkID 21338 — the field is mandatory there).
-- Fee wrinkle: the public testnet node's *median* fee was 5,000 drops
-  vs a 10-drop base fee; a 10-drop autofill submission was rejected
-  `telINSUF_FEE_P`. At 5,000 drops the same txs validated immediately.
-  At that median, cost is ~5.5 XAH per MiB — fee discovery per network
-  matters more than the chunk math.
+- Fee wrinkle (corrected same day): the node's *median* fee (5,000)
+  is a polluted statistic — never price from it. The real clearing fee
+  on that node **scales with memo size**: 12 drops for a plain tx,
+  366 drops at a 100 B memo, 3,511 drops at 1,015 B (bisected live).
+  At the full-size threshold, cost is ~3.9 XAH per MiB — fee strategy
+  must be size-aware per network, with a hard per-tx cap.
 - Xahau public mainnet node reports `complete_ledgers 1–27985847`
   (full history from genesis) — the history caveat looks friendlier
   there, though that's a node property, not a protocol guarantee.
