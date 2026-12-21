@@ -1,0 +1,6 @@
+reassembled 3,000 bytes (hash verified against manifest)
+written -> /tmp/drill-files/resume-fetched.bin
+sha256 verified against manifest: 7d19fc81ced5c1569616f5f12af4531fef34e21c2ae066acd4ef65d1f99ec36c
+7d19fc81ced5c1569616f5f12af4531fef34e21c2ae066acd4ef65d1f99ec36c  /tmp/drill-files/resume.bin
+7d19fc81ced5c1569616f5f12af4531fef34e21c2ae066acd4ef65d1f99ec36c  /tmp/drill-files/resume-fetched.bin
+MATCH

@@ -1,0 +1,24 @@
+--- wrong fingerprint attempt:
+installing policy public key 'test-drill-v022'
+key fingerprint: 4a4b ebc8 0eab c647 8a7d 6f5e fcad 1eb4
+This fingerprint must match the one on your PAPER BACKUP of the key (generated on your own device with tools/policy_key_page.html). If it differs, STOP — the key may have been substituted.
+REFUSED: fingerprint confirmation does NOT match the key being installed (computed 4a4b ebc8 0eab c647 8a7d 6f5e fcad 1eb4) — refusing; check for a substituted key (H-03.1)
+exit=1
+--- correct install:
+installing policy public key 'test-drill-v022'
+key fingerprint: 4a4b ebc8 0eab c647 8a7d 6f5e fcad 1eb4
+This fingerprint must match the one on your PAPER BACKUP of the key (generated on your own device with tools/policy_key_page.html). If it differs, STOP — the key may have been substituted.
+policy key installed: test-drill-v022 — fingerprint 4a4b ebc8 0eab c647 8a7d 6f5e fcad 1eb4
+The executor displays this fingerprint at every signing ceremony. The private key never touches this machine.
+exit=0
+--- status:
+state home:   /tmp/inscribe-v022-home  (test mode: True)
+policy key:   test-drill-v022 (public key installed; private key is human-held)
+fingerprint:  4a4b ebc8 0eab c647 8a7d 6f5e fcad 1eb4  (check against the paper backup)
+policy state: highest revision 0, revoked through -1
+network lock: testnet   policy: unsigned, caps clamped to defaults
+policy:       max_file_bytes=26214400 fee_cap_drops={'xrpl': 100, 'xahau': 5000} plan_total_cap={'XRP': '100', 'XAH': '100'}
+wallet[xrpl-testnet]: (none)
+wallet[xrpl-mainnet]: (none)
+wallet[xahau-testnet]: (none)
+wallet[xahau-mainnet]: (none)

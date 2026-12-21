@@ -1,0 +1,4 @@
+conflicting-total chunk validated: BC04E9F69F9D25831056CC72B3A130831AD97D90432D3E2A089FA16B5A10F74C
+mismatched-manifest chunk validated: A749C10906D3786DB894CF49A07AED2CCA113C77FDAC5F0060F68172D6C71275 under model_id d05ecf7da3a09c41f9bf3e589867466c
+slot total: 4 | total_conflicts: [{'index': 1, 'declared': 9, 'expected': 4}]
+model-D manifests: [] | manifest_rejects: [{'reason': 'manifest content hash does not derive the header model_id', 'sha256': 'cb19e78f74cd99f2798dd36095dce88adbd19216b55bce2b82acbce42cd51d8f'}]

@@ -1,0 +1,13 @@
+    "trustlines_total": 0,
+    "nonzero_trustlines": 0,
+    "nfts_held": 0,
+    "nft_check_error": null
+  },
+  "first_tx": "1A39732DCD05F805FD2AD809A1383517220FFAFC7EDA1779323ED345C46A137F",
+  "last_tx": "A0A788C1AFD031A672E898C42D186864EE4144DB22A485994BCAE26C8470B1D7"
+}
+written -> /tmp/drill-files/policy-run-fetched.bin
+sha256 verified against manifest: 0e6323b1cc1639dd0e7e61fe590615b4c5285f1017728a95ccdca240eb1af53d
+0e6323b1cc1639dd0e7e61fe590615b4c5285f1017728a95ccdca240eb1af53d  /tmp/drill-files/policy-run.bin
+0e6323b1cc1639dd0e7e61fe590615b4c5285f1017728a95ccdca240eb1af53d  /tmp/drill-files/policy-run-fetched.bin
+MATCH

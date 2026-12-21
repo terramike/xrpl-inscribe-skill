@@ -1,0 +1,6 @@
+reassembled 2,000 bytes (hash verified against manifest)
+written -> /tmp/drill-files/consistency-fetched.bin
+sha256 verified against manifest: a73798ca03bf350d851991bcd3f0a90159e53ef1fd60fde6b6c19ced66f3b33e
+a73798ca03bf350d851991bcd3f0a90159e53ef1fd60fde6b6c19ced66f3b33e  /tmp/drill-files/consistency.bin
+a73798ca03bf350d851991bcd3f0a90159e53ef1fd60fde6b6c19ced66f3b33e  /tmp/drill-files/consistency-fetched.bin
+MATCH

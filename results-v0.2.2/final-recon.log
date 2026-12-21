@@ -1,0 +1,6 @@
+home: /home/hatch/.inscribe test_mode: False
+policy key: None
+policy info: {'signed': False, 'legacy': True}
+lock: testnet caps: {'xahau': 5000, 'xrpl': 100} {'XAH': '100', 'XRP': '100'} 26214400
+policy state: {'highest_revision': 0, 'highest_policy_sha256': None, 'current_policy_sha256': None, 'revoked_through': -1, 'last_authorized': None}
+xrpl-testnet rLNoggBEDjSWZ7Br8LJnrfdjR6eArN5vZM balance: 49995726 seq: 678866

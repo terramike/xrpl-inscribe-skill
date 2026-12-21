@@ -1,0 +1,6 @@
+network lock: testnet (relocked).
+--- replay of the signed mainnet policy (revision 2) after relock:
+INSTALL REFUSED: policy revision 2 has been REVOKED (revoked through 2) — replay refused (H-03.2)
+exit=1
+policy state: highest revision 2, revoked through 2
+network lock: testnet   policy: unsigned, caps clamped to defaults

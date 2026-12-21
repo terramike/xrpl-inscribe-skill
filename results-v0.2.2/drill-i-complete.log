@@ -1,0 +1,19 @@
+plan 94f8c7640b7affb4… network=xrpl-testnet landed=0 remaining=5 fees_spent_actual=228 drops
+batch reconciled: 5 submitted, 5 newly landed, spent_actual=288 (landed 5/5)
+{
+  "plan_hash": "94f8c7640b7affb4a84c99aeff11254990e5a51362909bd50e122b5351aae59e",
+  "status": "complete",
+  "chunks_total": 5,
+  "chunks_landed": 5,
+  "total_fee_drops": 288,
+  "fees_spent_actual_drops": 288,
+  "purity": {
+    "trustlines_total": 0,
+    "nonzero_trustlines": 0,
+    "nfts_held": 0,
+    "nft_check_error": null
+  },
+  "first_tx": "F403B5B172A56AFF96EE5D746077FA4253399B663B21A5516AE6F438C1043BA9",
+  "last_tx": "236BB769CA00BB23727F46DED6C8DD6D9B42A3AC57604360B755B2E03B900D06"
+}
+stuck entry after corrected run: reconciled / sequence_consumed

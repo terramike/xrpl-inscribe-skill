@@ -1,0 +1,9 @@
+GOING LIVE changes exactly this:
+  - mainnet networks become usable (per-plan approval STILL gates every inscription; caps STILL apply)
+  - the dedicated mainnet wallets will spend REAL funds on approved mainnet plans
+Nothing else changes. The change takes effect only when Mike signs the proposal with his policy key.
+proposal written: /tmp/inscribe-v022-home/policy.proposal.json
+proposal policy (canonical) hash: 5fdabb713df6e0ccbb7b3d3b8c9bc5ea3efb0154c1bd9e262af113c0cb691ab8
+policy installed (signed). network lock: mainnet
+policy state: highest revision 2, revoked through -1
+network lock: mainnet   policy: SIGNED

@@ -1,0 +1,7 @@
+scanned 494 txs from rLNoggBEDjSWZ7Br8LJnrfdjR6eArN5vZM on xrpl-testnet
+reassembled 60,000 bytes (hash verified against manifest)
+written -> /tmp/drill-files/cycle-xrpl-fetched.bin
+sha256 verified against manifest: 5c30de2fd52abf5d5ad65edf60a958021224b873ee19afc1a3ba149744071870
+5c30de2fd52abf5d5ad65edf60a958021224b873ee19afc1a3ba149744071870  /tmp/drill-files/cycle-xrpl.bin
+5c30de2fd52abf5d5ad65edf60a958021224b873ee19afc1a3ba149744071870  /tmp/drill-files/cycle-xrpl-fetched.bin
+MATCH

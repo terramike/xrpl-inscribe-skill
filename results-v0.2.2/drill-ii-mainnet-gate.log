@@ -1,0 +1,12 @@
+crafted mainnet plan: 078e8a0c1fde1bde872a53e12508a63c5b13bfe5b219ac0e0a120364ec73c784
+--- approve without signature:
+APPROVAL REFUSED: mainnet plans require a policy-key signature over the plan hash (inscribe-approve --signature) — a recorded chat approval alone does not authorize a mainnet plan (v0.2.2)
+exit=1
+--- approve with page signature over the plan hash:
+approval recorded for plan 078e8a0c1fde1bde872a53e12508a63c5b13bfe5b219ac0e0a120364ec73c784 at 2026-12-21T19:24:43.945036+00:00
+plan signature verified — policy key fingerprint 4a4b ebc8 0eab c647 8a7d 6f5e fcad 1eb4
+exit=0
+--- run (test mode):
+mainnet plan signature verified — policy key fingerprint 4a4b ebc8 0eab c647 8a7d 6f5e fcad 1eb4 (check it against your paper backup)
+RUN HALTED: TEST MODE: mainnet network xrpl-mainnet is hard-refused
+exit=1

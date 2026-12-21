@@ -1,0 +1,1 @@
+RUN HALTED: budget assertion failed BEFORE signing chunk 1: committed 228 + fee 24 > approved worst-case total 240 — halting before signature; a fee increase beyond the approved band requires a fresh plan

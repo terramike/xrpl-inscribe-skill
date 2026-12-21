@@ -1,0 +1,7 @@
+scanned 45 txs from rHzwpZi1Ur33oxfuArxxPtJPBJb4vh6X1h on xahau-testnet
+reassembled 20,000 bytes (hash verified against manifest)
+written -> /tmp/drill-files/cycle-xahau-fetched.bin
+sha256 verified against manifest: 500a769b45f3f88adcae3edf9f5b5c74fb76e165cbd6adc2414238202ec6069a
+500a769b45f3f88adcae3edf9f5b5c74fb76e165cbd6adc2414238202ec6069a  /tmp/drill-files/cycle-xahau.bin
+500a769b45f3f88adcae3edf9f5b5c74fb76e165cbd6adc2414238202ec6069a  /tmp/drill-files/cycle-xahau-fetched.bin
+MATCH

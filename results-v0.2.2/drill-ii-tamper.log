@@ -1,0 +1,2 @@
+tamper refused: POLICY SIGNATURE INVALID — the policy file was altered after signing; refusing everything
+restored signed policy OK: {'signed': True, 'key_id': 'test-drill-v022'}

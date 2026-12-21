@@ -1,0 +1,15 @@
+proposal written: /tmp/inscribe-v022-home/policy.proposal.json
+proposal policy (canonical) hash: d913cb7c5c6f61b7dddf1c9dac6f6fd4ca3dd5bda1a2bff7ec8bbb7a3f539a8a
+This proposal has NO effect until Mike signs it. Signing: open tools/policy_key_page.html on your own device (offline), choose policy mode, and sign the proposal file's policy object; then install with:
+  inscribe-run policy-install --signature <sig-hex>
+
+proposal contents:
+{
+  "fee_cap_drops": {
+page signature: 776c39e42b68a3fa…
+policy installed (signed). network lock: testnet
+policy key:   test-drill-v022 (public key installed; private key is human-held)
+fingerprint:  4a4b ebc8 0eab c647 8a7d 6f5e fcad 1eb4  (check against the paper backup)
+policy state: highest revision 1, revoked through -1
+network lock: testnet   policy: SIGNED
+policy:       max_file_bytes=26214400 fee_cap_drops={'xahau': 5000, 'xrpl': 100} plan_total_cap={'XAH': '100', 'XRP': '100'}

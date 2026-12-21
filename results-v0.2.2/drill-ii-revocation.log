@@ -1,0 +1,8 @@
+revocation proposal written: /tmp/inscribe-v022-home/policy.proposal.json
+proposal policy (canonical) hash: 4b916fbd63b67fa9f00702867fbe0cb8202a313e36a9cd62715b3705b85cb075
+Sign it on the offline signing page (tools/policy_key_page.html, policy mode), then install:
+  inscribe-run policy-install --signature <sig-hex>
+Once installed, every policy revision before it is dead — replaying an old signed mainnet policy will be refused.
+policy installed (signed). network lock: testnet
+policy state: highest revision 3, revoked through 2
+network lock: testnet   policy: SIGNED
