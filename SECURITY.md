@@ -1,6 +1,21 @@
 # Security
 
-## The trust boundary (v0.2.1): signed policy, human-held key
+## The shipped model (Simple Edition, 0.2.2-simple)
+
+Stated plainly, per `docs/SIMPLE-EDITION.md`: the security model
+is **cooperative**. The agent is trusted; the guardrails (per-plan
+approval, fee band, policy caps, network lock) keep it honest and
+bounded — they are not a vault against the agent itself. The real
+blast-radius control is the dedicated inscription wallet holding a
+small float: fund it for the job, top up per plan.
+
+The signed-policy machinery below (built in v0.2.1) exists in this
+codebase as an available layer, and it was the mechanism used for
+the release-day mainnet go-live. The full hardened edition —
+paper fingerprint anchor, per-plan mainnet signatures, offline
+signing page — is parked intact on the `hardened-v0.2.2` branch.
+
+## The signed-policy layer (v0.2.1): human-held key
 
 The SOL audit of v0.2.0 found (H-03) that the network lock and caps
 lived in a plain file the agent itself could edit. v0.2.1 fixes the
@@ -8,9 +23,11 @@ boundary:
 
 - **Policy key.** An Ed25519 keypair is generated once
   (`inscribe-run policy-keygen`); the **public** key is installed in
-  `~/.inscribe/policy_key.json`, and the **private key is shown once
-  and never stored on the agent machine** — Mike keeps it in his
-  password manager / on paper and signs with the offline helper
+  `~/.inscribe/policy_key.json`, and the **private key ends up only
+  in Mike's hands** — for the production key (`mike-policy-1`) it
+  was exported once into a 0600 backup file, Mike took it into his
+  password manager, and every agent-side copy was then deleted and
+  verified gone. He signs with the offline helper
   (`tools/policy_sign.py`). Whoever holds that key is the only
   party who can authorize policy changes or go-live.
 - **Signed policy.** `~/.inscribe/policy.json` is an envelope
@@ -33,11 +50,13 @@ boundary:
   `INSCRIBE_TEST_MODE=1` (isolated test environments), and test mode
   **hard-refuses all mainnet networks and non-test policy keys** —
   even under a validly signed mainnet lock.
-- Mike's production key ceremony is a human step at release time;
-  the v0.2.1 drills proved the mechanism with throwaway test keys in
-  an isolated home. **No production policy key exists yet**, so the
-  production install currently runs in legacy unsigned mode, in
-  which mainnet cannot be authorized at all.
+- The production key ceremony happened on release day
+  (2026-12-21): the go-live was installed as a policy **signed by
+  Mike's key `mike-policy-1`**, the private key is held by Mike
+  only, and every agent-side copy was deleted and verified gone
+  after install (receipt: `results-release/SUMMARY.json`). Under
+  that signed policy the two release inscriptions ran on mainnet,
+  each under its own per-plan approval.
 
 Per-plan approval remains the cooperative assertion model (audit
 §5c): `inscribe-approve` records the hash the human approved; the

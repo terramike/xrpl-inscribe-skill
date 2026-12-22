@@ -6,7 +6,7 @@ Cut a file into memo-sized chunks, inscribe them on an XRPL-family
 ledger one transaction at a time, and reassemble the file from
 transaction history alone — verified by hashes at every step.
 
-**Version:** 0.2.1 · **Status:** autopilot built + testnet-proven under the SOL-audit clearance build (FIX-SPEC-V021); mainnet locked by default (signed go-live)
+**Version:** 0.2.2-simple · **Status:** released 2026-12-21 — public, and self-inscribed on XRPL mainnet (receipts in `results-release/SUMMARY.json`). Mainnet runs under the Simple Edition model: per-plan approval, cooperative guardrails, dedicated wallet with a small float; the release-day go-live was installed as a policy signed by the maintainer's human-held key
 **Companion to:** XRPL Muse skill (core stays frozen — see below)
 
 ## What it does
@@ -21,6 +21,11 @@ transaction history alone — verified by hashes at every step.
   transactions (foreign-account memos are ignored). Read-only; works
   on mainnet networks too.
 - `verify` — compare two files by hash (e.g. original vs reassembled).
+- **Blog kit** — an account whose inscriptions are dated markdown
+  files (`YYYY-MM-DD-slug.md`) is a blog; convention in
+  `docs/BLOG.md`, standalone reference reader in
+  `web/blog-reader.html` (displays only posts whose SHA-256
+  verifies). Demo posts live on the testnet account.
 - `inscribe` — **removed as an entry point in v0.2.1.** The v0.1
   direct-submit command bypassed per-plan approval and policy checks
   (SOL audit §3); it now refuses and points at plan → approve → run.
@@ -33,9 +38,15 @@ python3 src/xrpl_inscribe.py fetch rACCOUNT… rebuilt.npz \
 python3 src/xrpl_inscribe.py verify model.npz rebuilt.npz
 ```
 
-## Autopilot (v0.2 + v0.2.1 clearance build)
+## Autopilot (v0.2 + v0.2.1 clearance build, shipped in 0.2.2-simple)
 
-Three programs over a shared core (`src/inscribe_core.py`):
+Three programs over a shared core (`src/inscribe_core.py`). Under
+the Simple Edition the guardrails below are **cooperative** — they
+keep the agent honest and bounded; the real blast-radius control
+is the dedicated wallet's small float (`docs/SIMPLE-EDITION.md`).
+The signed-policy machinery described here is present in the
+codebase as an available layer, and was the mechanism used for the
+release-day mainnet go-live:
 
 - `inscribe-plan <file> [--network N] [--encrypt]` — builds an
   **inscribe-plan/2**: file hash, the exact ordered chunk payloads
@@ -87,10 +98,13 @@ bin/inscribe-approve <plan-hash>
 bin/inscribe-run run <plan-hash>     # resume is the same command
 ```
 
-Live receipts: `results-v0.2/` (v0.2.0 battery) and
+Live receipts: `results-v0.2/` (v0.2.0 battery),
 `results-v0.2.1/SUMMARY.json` (clearance re-proof: both networks
 under XMDL/2, band escalation + below-band halt, poisoning drill,
-signed-policy drill, interrupt/resume with actual-fee accounting).
+signed-policy drill, interrupt/resume with actual-fee accounting),
+and `results-release/SUMMARY.json` (the mainnet self-inscription:
+SKILL.md in 9 chunks + the release bundle in 115, 1,488 drops
+total, both fetched back byte-identical).
 
 ## Why this is a companion, not a core feature
 
@@ -139,5 +153,9 @@ same day, per the standing gate.
 3. Xahau-mainnet live fee-threshold probe — until it exists and is
    separately authorized, xahau-mainnet planning *and* execution
    refuse outright.
-4. SOL re-audit of the v0.2.1 pinned commit; public release waits on
-   that verdict + Mike's word.
+4. ~~SOL re-audit of the v0.2.1 pinned commit; public release waits
+   on that verdict + Mike's word.~~ Done in a different shape: SOL's
+   re-audit of v0.2.1 returned HOLD (filed in `docs/audits/`); Mike
+   ruled the Simple Edition is the release, and it shipped
+   2026-12-21 under its own stated model. The hardened edition is
+   parked on the `hardened-v0.2.2` branch.
