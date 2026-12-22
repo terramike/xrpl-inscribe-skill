@@ -17,6 +17,7 @@
 
 **Family**
 
+- [xahau-inscribe (Xahau edition)](https://github.com/terramike/xahau-inscribe-skill)
 - [XRPL Muse skill](https://github.com/terramike/xrpl-muse-skill)
 - [qr-file-pack](https://github.com/terramike/qr-file-pack)
 - [TrustLink](https://trust.terramike.com)

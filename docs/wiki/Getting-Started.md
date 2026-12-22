@@ -75,8 +75,9 @@ explicit step (in the Simple Edition release it was installed as
 a policy signed by the maintainer's human-held key), and it
 unlocks the network only — every mainnet inscription still needs
 its own per-plan approval. Read [Security Model](Security-Model)
-before going live. Xahau mainnet is refused outright until its
-live fee-threshold probe exists (see [FAQ](FAQ)).
+before going live. (Xahau belongs to the separate
+[xahau-inscribe](https://github.com/terramike/xahau-inscribe-skill)
+edition — see [FAQ](FAQ).)
 
 ## The read path
 

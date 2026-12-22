@@ -32,7 +32,7 @@ under `results-release/SUMMARY.json`.
 |---|---|
 | Usable payload per tx | 954 bytes (1,015 raw memo − 61-byte header) |
 | Cost per MiB (XRPL) | 1,100 txs · 0.011 XRP at base fee |
-| Networks | XRPL testnet + mainnet · Xahau testnet (mainnet refused, pending a fee probe) |
+| Networks | XRPL testnet + mainnet · Xahau: the separate [xahau-inscribe](https://github.com/terramike/xahau-inscribe-skill) edition, live on both Xahau networks |
 | Round-trip proof | 219,522-byte model, 232 txs, rebuilt byte-identical from history alone |
 
 ## The one caveat
@@ -50,3 +50,7 @@ and publish the manifest hash off-ledger as a trust anchor.
 - Genesis Reconstruction Card NFT:
   https://xrpscan.com/nft/00080000E019EB2D35919B66D8D3F17604D5677DD65169243781365506817095
 - Companion core skill: https://github.com/terramike/xrpl-muse-skill
+- Sibling edition: [xahau-inscribe](https://github.com/terramike/xahau-inscribe-skill)
+  — the Xahau edition: same XMDL format, size-aware fees, its
+  own Genesis card (a URIToken — XLS-20 is amendment-disabled
+  on Xahau)

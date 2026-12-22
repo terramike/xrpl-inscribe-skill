@@ -47,11 +47,13 @@ the portable format.
 - **XRPL mainnet** — live under the Simple Edition model; the
   tool's self-inscriptions are the receipts.
 - **Xahau testnet** — proven, including its size-aware fees.
-- **Xahau mainnet** — **refused by the executor**, on purpose:
-  its fee behavior is unverified (the testnet node was a dev
-  build), and nobody inscribes against unmeasured fees. A live
-  fee-threshold probe is separately authorized work that has not
-  been run yet.
+- **Xahau mainnet** — not this tool: the separate
+  [xahau-inscribe](https://github.com/terramike/xahau-inscribe-skill)
+  edition covers it. Its executor refused mainnet work until a
+  live fee probe measured the schedule; the probe ran
+  2026-12-21 (3,684 drops at the max memo size — the testnet
+  schedule held) and that edition is self-inscribed on
+  xahau-mainnet.
 
 ## Is it private? Can I inscribe secrets?
 

@@ -124,6 +124,11 @@ trust anchor. Details in [docs/PROCESS.md](docs/PROCESS.md).
 
 ## Family — related projects
 
+- **[xahau-inscribe](https://github.com/terramike/xahau-inscribe-skill)**
+  — the Xahau edition: same XMDL format, size-aware fees, its
+  own Genesis card (a URIToken — XLS-20 is amendment-disabled on
+  Xahau). Self-inscribed on xahau-mainnet the same day as this
+  edition, from the same inscription account.
 - **[XRPL Muse skill](https://github.com/terramike/xrpl-muse-skill)**
   — the core signing/policy skill this tool is a companion to. It
   enforces a trading policy and rejects memos by design, which is
