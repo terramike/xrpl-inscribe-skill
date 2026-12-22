@@ -1,0 +1,67 @@
+{
+  "feed": {
+    "title": "terramike — Ledger Inscriptions",
+    "link": "https://terramike.com/inscribe/",
+    "description": "Every file inscribed with xrpl-inscribe, with the full map an agent needs to rebuild each one from the ledger alone: network, account, hashes, chunk count, and transaction range. Rebuild: scan the account's account_tx history, filter AccountSet transactions carrying M1 memos for the inscription's model id, strip the 61-byte XMDL headers, concatenate chunks 1..N-1 (chunk 0 is the JSON manifest), and verify the SHA-256 of the result against sha256.",
+    "format": "inscriptions/1",
+    "rebuild": "Scan the account's account_tx history on the entry's network, filter AccountSet transactions carrying M1 memos for the inscription, strip the 61-byte XMDL headers, concatenate chunks 1..N-1 (chunk 0 is the JSON manifest), and verify the SHA-256 of the result against sha256."
+  },
+  "inscriptions": [
+    {
+      "network": "xrpl-mainnet",
+      "account": "rMRAQq9hF5SizzQnTgf1TGHtCeppcZTX6i",
+      "filename": "SKILL.md",
+      "size_bytes": 7240,
+      "sha256": "1e71be14067da6e8639ca39bc1db3f897266f3bedf61c979ebbc4c5cd8757098",
+      "manifest_sha256": "44f7db105579e053cd017b13bd8909bffd4434388f8b3e4600018a1e6b1e7983",
+      "inscription_id": "1e71be14067da6e8639ca39bc1db3f897266f3bedf61c979ebbc4c5cd8757098:44f7db105579e053cd017b13bd8909bffd4434388f8b3e4600018a1e6b1e7983",
+      "total_chunks": 9,
+      "first_tx": "D2F5E1E3E32CAF8FB5E3667C129FE41BB1F5C16CCB5BF18141F9F32F4FF05F4D",
+      "last_tx": "9856090999C4433AFBC8DF21D1BBDE7CFC6217121A5CBE13882907B6516F41EB",
+      "inscribed_on": "2026-12-21",
+      "description": "The xrpl-inscribe agent skill file itself (SKILL.md), self-inscribed on XRPL mainnet for the v0.2.2-simple release. Fetched back from mainnet and verified byte-identical."
+    },
+    {
+      "network": "xrpl-mainnet",
+      "account": "rMRAQq9hF5SizzQnTgf1TGHtCeppcZTX6i",
+      "filename": "xrpl-inscribe-0.2.2-simple.tar.gz",
+      "size_bytes": 108140,
+      "sha256": "940040bb88df18190bbc79f6f40fbb686234b440debd7335e4c786f3bab84cf9",
+      "manifest_sha256": "61aca5496879528f3b5b89d0dc805228dbaf595503421d6411f89a2737646b51",
+      "inscription_id": "940040bb88df18190bbc79f6f40fbb686234b440debd7335e4c786f3bab84cf9:61aca5496879528f3b5b89d0dc805228dbaf595503421d6411f89a2737646b51",
+      "total_chunks": 115,
+      "first_tx": "AB248846B27BE614F487C5DD656B9EB2D682FF5730663EC64DB08219A5A89A7E",
+      "last_tx": "8BEE0769A2499C4FE8FBFBB7E6AD1513771EDF03E42169FB812F86FAB5E7A441",
+      "inscribed_on": "2026-12-21",
+      "description": "The full xrpl-inscribe v0.2.2-simple release bundle (source tarball), self-inscribed on XRPL mainnet. Fetched back from mainnet and verified byte-identical; an independent agent has since rebuilt and installed the tool starting from this inscription alone."
+    },
+    {
+      "network": "xrpl-testnet",
+      "account": "rLNoggBEDjSWZ7Br8LJnrfdjR6eArN5vZM",
+      "filename": "2026-12-21-hello-ledger.md",
+      "size_bytes": 605,
+      "sha256": "8a36608e0bc8b98448505fa9058f3540724f56f899e96239335c17385d181597",
+      "manifest_sha256": "3ec03e5a23a9add6cc14a0b05353b0b1e616718b4c08afa268b27990433e9278",
+      "inscription_id": "8a36608e0bc8b98448505fa9058f3540724f56f899e96239335c17385d181597:3ec03e5a23a9add6cc14a0b05353b0b1e616718b4c08afa268b27990433e9278",
+      "total_chunks": 2,
+      "first_tx": "75E8BCEDCC160B5E07407B3937806F50D0A57E204545C76174BAC05EFF2DA849",
+      "last_tx": "68E92C061B4F0664DFE5796B3F3665EC01CFB83F3A76CA8ED2DC21B768C4BCA7",
+      "inscribed_on": "2026-12-21",
+      "description": "Blog kit demo post #1, 'Hello, Ledger' — a blog post inscribed on XRPL testnet with the xrpl-inscribe blog convention (one dated markdown file per post). Testnet: value-free demonstration."
+    },
+    {
+      "network": "xrpl-testnet",
+      "account": "rLNoggBEDjSWZ7Br8LJnrfdjR6eArN5vZM",
+      "filename": "2026-12-21-how-this-blog-works.md",
+      "size_bytes": 792,
+      "sha256": "939b44d278992f4dd5655ce85b492f90a7285d51027a172ca915db4d7cba593c",
+      "manifest_sha256": "1035724cedf58574f61bf72e9cdbc0a089de39483f66cbed14bf77c1ee44368d",
+      "inscription_id": "939b44d278992f4dd5655ce85b492f90a7285d51027a172ca915db4d7cba593c:1035724cedf58574f61bf72e9cdbc0a089de39483f66cbed14bf77c1ee44368d",
+      "total_chunks": 2,
+      "first_tx": "34CD246F23718A80D1F11B68AEE8065D51555A13A9CFAD60984E6E8B3B75E011",
+      "last_tx": "EFAE6B8141993A12128A22B63F2F9B477C31801DBE3D46F23497118D47167D7F",
+      "inscribed_on": "2026-12-21",
+      "description": "Blog kit demo post #2, 'How This Blog Works' — explains the ledger-blog convention, inscribed on XRPL testnet. Testnet: value-free demonstration."
+    }
+  ]
+}

@@ -142,6 +142,13 @@ trust anchor. Details in [docs/PROCESS.md](docs/PROCESS.md).
   — the dedicated mainnet wallet that holds this tool's
   self-inscriptions and the Genesis Card. Everything it has ever
   done is public, by design.
+- **[Inscriptions feed](https://terramike.com/inscribe/feed.xml)**
+  — every inscription, published as an RSS feed (plus a
+  [JSON twin](https://terramike.com/inscribe/inscriptions.json) and a
+  [human page](https://terramike.com/inscribe/)) carrying the full
+  map an agent needs to rebuild each file from the ledger alone.
+  Registry and generator live in [feed/](feed/) and
+  [tools/build_feed.py](tools/build_feed.py).
 
 ## Status
 
