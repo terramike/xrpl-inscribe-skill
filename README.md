@@ -16,7 +16,63 @@ in 232 transactions and came back **byte-identical**, then loaded and ran.
 | Cost per MiB (XRPL) | 1,100 txs · **0.011 XRP** at base fee |
 | Submit rate | 1.59 tx/s sequential · 4.79 tx/s parallel |
 | Networks | XRPL testnet · Xahau testnet (same memo ceiling) |
-| Mainnet | Locked by default; a **signed** go-live authorization (human-held policy key) unlocks the network, per-plan approval still gates every run — see SECURITY.md |
+| Mainnet | **Live, under the Simple Edition model** (see below): cooperative guardrails — per-plan approval, a dedicated wallet holding a small float, and a network lock. The release-day go-live was installed as a policy signed by the maintainer's human-held key; per-plan approval still gates every run. See [docs/SIMPLE-EDITION.md](docs/SIMPLE-EDITION.md) and [SECURITY.md](SECURITY.md) |
+
+## Its first mainnet act: it inscribed itself
+
+On release day (2026-12-21) this tool's first mainnet inscriptions
+were **itself** — its own skill file, then its full release bundle —
+from the dedicated inscription account
+[`rMRAQq9hF5SizzQnTgf1TGHtCeppcZTX6i`](https://xrpscan.com/account/rMRAQq9hF5SizzQnTgf1TGHtCeppcZTX6i).
+Both were fetched back from mainnet and verified **byte-identical**.
+Full receipts: [results-release/SUMMARY.json](results-release/SUMMARY.json).
+
+| Inscription | Chunks | Inscription ID |
+|---|---|---|
+| `SKILL.md` | 9 | `1e71be14067da6e8639ca39bc1db3f897266f3bedf61c979ebbc4c5cd8757098:44f7db105579e053cd017b13bd8909bffd4434388f8b3e4600018a1e6b1e7983` |
+| Release bundle (`xrpl-inscribe-0.2.2-simple.tar.gz`) | 115 | `940040bb88df18190bbc79f6f40fbb686234b440debd7335e4c786f3bab84cf9:61aca5496879528f3b5b89d0dc805228dbaf595503421d6411f89a2737646b51` |
+
+Total actual fees: **1,488 drops** (124 chunks × 12, no escalation).
+The wallet was funded with 2.22 XRP for the job — that small float is
+the blast-radius control, by design.
+
+Anyone can rebuild the tool from the ledger alone:
+
+```bash
+python3 src/xrpl_inscribe.py fetch rMRAQq9hF5SizzQnTgf1TGHtCeppcZTX6i SKILL.md \
+    --network xrpl-mainnet \
+    --inscription-id 1e71be14067da6e8639ca39bc1db3f897266f3bedf61c979ebbc4c5cd8757098:44f7db105579e053cd017b13bd8909bffd4434388f8b3e4600018a1e6b1e7983
+```
+
+## The Genesis Reconstruction Card
+
+One NFT, minted from the inscription wallet, is the starting point
+for anyone who finds the collection: its card carries a QR code and
+its metadata carries the full instructions for reconstructing the
+inscribed files — scan the QR, get the instructions, rebuild the
+tool from the ledger.
+
+- **NFT:** [xrpscan.com/nft/00080000…6817095](https://xrpscan.com/nft/00080000E019EB2D35919B66D8D3F17604D5677DD65169243781365506817095)
+- **Receipt** (including why v1 was burned and re-minted as v2):
+  [nft/RECEIPT.md](nft/RECEIPT.md)
+
+## Blog kit
+
+An XRPL account whose inscriptions are dated markdown files
+(`YYYY-MM-DD-slug.md`) is a blog: no server, no database — the
+account's history is the blog, and any reader that can scan it can
+render it. Corrections are new posts; nothing is edited or deleted.
+
+- [docs/BLOG.md](docs/BLOG.md) — the convention, the posting flow,
+  and the agent-run mirror pattern
+- [web/blog-reader.html](web/blog-reader.html) — a standalone
+  reference reader (one file, works hosted anywhere or from disk;
+  it only ever displays posts whose SHA-256 verifies)
+- Demo (testnet): account `rLNoggBEDjSWZ7Br8LJnrfdjR6eArN5vZM`
+  carries two demonstration posts —
+  `2026-12-21-hello-ledger.md` and
+  `2026-12-21-how-this-blog-works.md` — alongside its archive
+  inscriptions
 
 ## Quick start
 
@@ -54,22 +110,56 @@ trust anchor. Details in [docs/PROCESS.md](docs/PROCESS.md).
 - [SKILL.md](SKILL.md) — the companion-skill contract (it deliberately
   does *not* use the XRPL Muse skill's signer — read why there)
 - [SPEC.md](SPEC.md) — the XMDL/2 chunk format (XMDL/1 still decodable)
+- [docs/SIMPLE-EDITION.md](docs/SIMPLE-EDITION.md) — what this
+  release's security model actually is, stated plainly
+- [docs/BLOG.md](docs/BLOG.md) — the blog kit
 - [docs/PROCESS.md](docs/PROCESS.md) — the full process, with measurements
 - [docs/XAHAU.md](docs/XAHAU.md) — Xahau results + the PWALoader alternative
 - [docs/FIX-SPEC-V021.md](docs/FIX-SPEC-V021.md) — the v0.2.1 clearance
   build (SOL audit response), with live re-proof receipts
-- [SECURITY.md](SECURITY.md) — wallet rules, signed policy, threat notes
+- [docs/audits/](docs/audits/) — SOL's audits of v0.2.0 and v0.2.1,
+  filed verbatim; their HOLDs stand on the record for the hardened
+  claims (see Status)
+- [SECURITY.md](SECURITY.md) — wallet rules, policy, threat notes
+
+## Family — related projects
+
+- **[XRPL Muse skill](https://github.com/terramike/xrpl-muse-skill)**
+  — the core signing/policy skill this tool is a companion to. It
+  enforces a trading policy and rejects memos by design, which is
+  exactly why inscription lives here instead. Each skill works
+  without the other. Its HOL Guard maintainer profile is at
+  [hol.org/guard/extensions/command.xrpl-muse-skill](https://hol.org/guard/extensions/command.xrpl-muse-skill)
+  — a maintainer profile is **not** a security certification or an
+  official endorsement.
+- **[qr-file-pack](https://github.com/terramike/qr-file-pack)** —
+  the offline sibling: the same envelope idea (compress → encrypt →
+  encode → split) carried on printed QR codes instead of a ledger.
+  Physical transport, no chain. *(Repository currently private —
+  the link resolves for collaborators.)*
+- **[TrustLink](https://trust.terramike.com)** — the trust/identity
+  rail from the same workshop.
+- **[The inscription account](https://xrpscan.com/account/rMRAQq9hF5SizzQnTgf1TGHtCeppcZTX6i)**
+  — the dedicated mainnet wallet that holds this tool's
+  self-inscriptions and the Genesis Card. Everything it has ever
+  done is public, by design.
 
 ## Status
 
-v0.2.1 — the SOL-audit clearance build: fee-band plans with
-pre-signature budget enforcement and payload-bound plan hashes,
-provenance-checked resume/fetch, signed policy + signed go-live
-under a human-held key, per-network wallets, per-transaction
-reconciliation with actual-fee accounting, XMDL/2. Testnet-proven
-(receipts in `results-v0.2.1/`); public release and mainnet still
-wait on SOL's re-audit verdict + Mike's word. Companion to the
-[XRPL Muse skill](https://github.com/terramike/xrpl-muse-skill);
-each skill works without the other. The HOL Guard maintainer profile
-for the core skill is at https://hol.org/guard/extensions/command.xrpl-muse-skill
-— a maintainer profile, not a security certification or endorsement.
+**v0.2.2-simple — released 2026-12-21.** The Simple Edition:
+v0.2.1 plus exactly two correctness fixes lifted from the hardened
+build — H-01.1 (a single cumulative expenditure ledger, so an
+approved plan can never be overspent, including across resumes) and
+H-04 (journal-before-submit with wallet-wide reconciliation).
+Security model is **cooperative**: the guardrails keep an agent
+honest and bounded; the real blast-radius control is the dedicated
+wallet's small float. Stated plainly in
+[docs/SIMPLE-EDITION.md](docs/SIMPLE-EDITION.md).
+
+SOL's audits of v0.2.0 and v0.2.1 are filed in
+[docs/audits/](docs/audits/). Their HOLDs stand on the record for
+the hardened claims; this edition publishes under the model stated
+above. The hardened edition — human-held policy key with paper
+fingerprint anchor, per-plan mainnet signatures, offline signing
+page — is parked intact on the `hardened-v0.2.2` branch for if
+it's ever wanted.
