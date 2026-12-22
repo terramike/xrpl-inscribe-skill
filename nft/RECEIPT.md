@@ -26,3 +26,11 @@
 - v1 image/metadata CIDs (still on IPFS, no longer referenced by any
   live NFT): image `bafkreidvvfc4sb6bscuqswael4rhtjejewuyirtswjvhhxuxonkcu6hu5i`,
   metadata `bafkreic7sc627qhp4j32nt3icaqkayry6zyjx2rxvqghdvyfoo5dpoi4om`.
+
+## Field verification
+
+- 2026-12-21: an independent agent (XRPL Grok) rebuilt and
+  installed the tool starting from this NFT alone — zero GitHub
+  calls, both files hash-matched, 62/62 tests passed on its
+  machine. Full report:
+  `docs/field-reports/2026-12-21-xrpl-grok-reconstruction.md`.
