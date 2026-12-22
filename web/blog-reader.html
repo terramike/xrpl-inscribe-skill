@@ -1,0 +1,287 @@
+<!DOCTYPE html>
+<html lang="en" data-theme="dark">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Ledger Blog Reader — xrpl-inscribe</title>
+<style>
+  :root { --bg:#0a0a0e; --panel:#121218; --line:#26262e; --text:#e8e6df; --muted:#9a97a3; --gold:#ffd23f; }
+  * { box-sizing:border-box; }
+  body { margin:0; background:var(--bg); color:var(--text); font-family:Georgia,'Times New Roman',serif; }
+  .wrap { max-width:680px; margin:0 auto; padding:28px 18px 64px; }
+  h1 { font-size:30px; line-height:1.15; margin:6px 0 4px; font-weight:700; }
+  h1 .gold { color:var(--gold); }
+  .sub { color:var(--muted); font-family:system-ui,sans-serif; font-size:14px; margin-bottom:22px; }
+  .card { background:var(--panel); border:1px solid var(--line); border-radius:14px; padding:16px; margin-bottom:20px; }
+  label { display:block; font-family:system-ui,sans-serif; font-size:11px; letter-spacing:.14em; color:var(--muted); margin-bottom:8px; }
+  input[type=text] { width:100%; background:#0d0d12; border:1px solid var(--line); border-radius:10px; color:var(--text); padding:12px; font-family:ui-monospace,Menlo,monospace; font-size:14px; }
+  .nets { display:flex; gap:8px; margin:12px 0; }
+  .nets button { flex:1; padding:12px; border-radius:10px; border:1px solid var(--line); background:#0d0d12; color:var(--muted); font-family:system-ui,sans-serif; font-size:15px; cursor:pointer; }
+  .nets button.on { background:var(--gold); color:#111; font-weight:700; border-color:var(--gold); }
+  #scan { width:100%; padding:14px; border:0; border-radius:10px; background:var(--gold); color:#111; font-family:system-ui,sans-serif; font-size:16px; font-weight:700; cursor:pointer; }
+  .quick { display:flex; gap:8px; flex-wrap:wrap; margin-top:12px; }
+  .quick button { background:transparent; border:1px solid var(--line); color:var(--muted); border-radius:999px; padding:7px 12px; font-family:system-ui,sans-serif; font-size:13px; cursor:pointer; }
+  #status { font-family:system-ui,sans-serif; font-size:13px; color:var(--muted); margin:10px 2px 0; min-height:18px; }
+  #status.err { color:#ff8f7a; }
+  .post { background:var(--panel); border:1px solid var(--line); border-radius:14px; padding:20px; margin-bottom:16px; }
+  .meta { font-family:system-ui,sans-serif; font-size:12px; color:var(--muted); display:flex; gap:10px; flex-wrap:wrap; margin-bottom:8px; }
+  .badge { color:#0d0d12; background:#8be08b; border-radius:6px; padding:1px 7px; font-weight:700; }
+  .post h2 { margin:2px 0 10px; font-size:24px; }
+  .body { font-size:17px; line-height:1.65; }
+  .body h1,.body h2,.body h3 { line-height:1.25; }
+  .body code { background:#0d0d12; padding:1px 5px; border-radius:5px; font-size:.9em; }
+  .body pre { background:#0d0d12; padding:12px; border-radius:10px; overflow-x:auto; }
+  .body pre code { padding:0; }
+  .body a { color:var(--gold); }
+  .body blockquote { border-left:3px solid var(--gold); margin-left:0; padding-left:14px; color:var(--muted); }
+  .sec { font-family:system-ui,sans-serif; font-size:12px; letter-spacing:.14em; color:var(--muted); margin:26px 0 10px; }
+  .arch { font-family:ui-monospace,Menlo,monospace; font-size:13px; color:var(--muted); background:var(--panel); border:1px solid var(--line); border-radius:10px; padding:10px 12px; margin-bottom:8px; word-break:break-all; }
+  .note { font-family:system-ui,sans-serif; font-size:13px; color:var(--muted); line-height:1.6; }
+</style>
+</head>
+<body>
+<div class="wrap">
+  <h1>The journal that<br>lives on the <span class="gold">ledger.</span></h1>
+  <div class="sub">A blog reader for xrpl-inscribe. Posts are files inscribed on an XRPL account; this page rebuilds and hash-verifies them in your browser. No server reads them for you.</div>
+
+  <div class="card">
+    <label>BLOG ACCOUNT — XRPL ADDRESS</label>
+    <input type="text" id="addr" value="rLNoggBEDjSWZ7Br8LJnrfdjR6eArN5vZM" spellcheck="false">
+    <div class="nets">
+      <button id="net-test" class="on">Testnet</button>
+      <button id="net-main">Mainnet</button>
+    </div>
+    <button id="scan">Scan the ledger</button>
+    <div class="quick">
+      <button id="q-demo">Demo blog · testnet</button>
+      <button id="q-arch">xrpl-inscribe archive · mainnet</button>
+    </div>
+    <div id="status"></div>
+  </div>
+
+  <div id="posts"></div>
+  <div id="archive"></div>
+
+  <div class="sec">HOW IT WORKS</div>
+  <p class="note">Every post is an inscription: a markdown file split into XMDL chunks inside
+  AccountSet memos (61-byte header + up to 954 bytes each). This page scans the account's full
+  history, groups the chunks, concatenates them, and checks the SHA-256 against the manifest
+  before rendering. A post that does not verify is never displayed. Transport is WebSocket-first
+  with public-node fallbacks. Full spec: the xrpl-inscribe repo, docs/BLOG.md.</p>
+</div>
+
+<script>
+"use strict";
+// === BEGIN CORE (also exercised by the repo's node test) ===
+const HEADER_LEN = 61;
+function hexToBytes(hex) {
+  const b = new Uint8Array(hex.length / 2);
+  for (let i = 0; i < b.length; i++) b[i] = parseInt(hex.substr(i * 2, 2), 16);
+  return b;
+}
+function bytesToHex(bytes) {
+  return Array.from(bytes, x => x.toString(16).padStart(2, "0")).join("");
+}
+function parseChunks(txs) {
+  // Returns Map modelIdHex -> Map index -> {total, data}
+  const groups = new Map();
+  for (const entry of txs) {
+    const tx = entry.tx || entry;
+    if (!tx || tx.TransactionType !== "AccountSet" || !tx.Memos) continue;
+    for (const m of tx.Memos) {
+      const memo = m.Memo || {};
+      if (!memo.MemoData || !memo.MemoType) continue;
+      let typeStr = "";
+      try { typeStr = new TextDecoder().decode(hexToBytes(memo.MemoType)); } catch (e) { continue; }
+      if (typeStr !== "M1") continue;
+      const raw = hexToBytes(memo.MemoData);
+      if (raw.length < HEADER_LEN) continue;
+      if (new TextDecoder().decode(raw.slice(0, 4)) !== "XMDL") continue;
+      const dv = new DataView(raw.buffer, raw.byteOffset, raw.byteLength);
+      const index = dv.getUint32(5), total = dv.getUint32(9);
+      const modelId = bytesToHex(raw.slice(13, 29));
+      if (!groups.has(modelId)) groups.set(modelId, new Map());
+      const g = groups.get(modelId);
+      if (!g.has(index)) g.set(index, { total, data: raw.slice(HEADER_LEN) });
+    }
+  }
+  return groups;
+}
+async function sha256Hex(bytes) {
+  const h = await crypto.subtle.digest("SHA-256", bytes);
+  return bytesToHex(new Uint8Array(h));
+}
+async function rebuildAll(txs) {
+  // Returns [{manifest, bytes, verified}] for every complete inscription.
+  const groups = parseChunks(txs);
+  const out = [];
+  for (const [modelId, g] of groups) {
+    const first = g.get(0);
+    if (!first) continue;
+    const total = first.total;
+    if (g.size < total) continue;
+    let manifest = null;
+    try { manifest = JSON.parse(new TextDecoder().decode(first.data)); } catch (e) { continue; }
+    const parts = [];
+    let len = 0;
+    // Chunk 0 is the manifest; the file's bytes are chunks 1..total-1.
+    for (let i = 1; i < total; i++) { const c = g.get(i); if (!c) { parts.length = 0; break; } parts.push(c.data); len += c.data.length; }
+    if (!parts.length) continue;
+    const bytes = new Uint8Array(len);
+    let off = 0; for (const p of parts) { bytes.set(p, off); off += p.length; }
+    const hash = await sha256Hex(bytes);
+    out.push({ manifest, bytes, verified: hash === (manifest.sha256 || "") });
+  }
+  return out;
+}
+// === END CORE ===
+
+const ENDPOINTS = {
+  testnet: ["wss://s.altnet.rippletest.net:51233", "wss://testnet.xrpl-labs.com",
+            "https://s.altnet.rippletest.net:51234", "https://testnet.xrpl-labs.com"],
+  mainnet: ["wss://xrplcluster.com", "wss://s1.ripple.com",
+            "https://xrplcluster.com", "https://s1.ripple.com"]
+};
+let network = "testnet";
+
+function wsCall(url, payload, timeoutMs) {
+  return new Promise((resolve, reject) => {
+    const ws = new WebSocket(url);
+    const id = Math.floor(Math.random() * 1e9);
+    const timer = setTimeout(() => { try { ws.close(); } catch (e) {} reject(new Error("ws timeout")); }, timeoutMs || 20000);
+    ws.onopen = () => ws.send(JSON.stringify(Object.assign({ id }, payload)));
+    ws.onmessage = (ev) => {
+      let msg; try { msg = JSON.parse(ev.data); } catch (e) { return; }
+      if (msg.id !== id) return;
+      clearTimeout(timer); try { ws.close(); } catch (e) {}
+      if (msg.result) resolve(msg.result); else reject(new Error("ws error"));
+    };
+    ws.onerror = () => { clearTimeout(timer); reject(new Error("ws failed")); };
+  });
+}
+async function httpCall(url, payload) {
+  const r = await fetch(url, { method: "POST", headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ method: "account_tx", params: [payload] }) });
+  const j = await r.json();
+  return j.result;
+}
+async function scanVia(endpoint, account) {
+  const txs = [];
+  let marker = undefined;
+  for (let page = 0; page < 60; page++) {
+    const params = { account, ledger_index_min: -1, ledger_index_max: -1, forward: false, limit: 400 };
+    if (marker !== undefined) params.marker = marker;
+    let result;
+    if (endpoint.startsWith("wss://")) {
+      result = await wsCall(endpoint, Object.assign({ command: "account_tx" }, params));
+    } else {
+      result = await httpCall(endpoint, params);
+    }
+    if (!result || result.status === "error") throw new Error("node error");
+    for (const t of (result.transactions || [])) txs.push(t);
+    if (!result.marker) break;
+    marker = result.marker;
+  }
+  return txs;
+}
+async function scan(account) {
+  const errors = [];
+  for (const ep of ENDPOINTS[network]) {
+    try {
+      const txs = await scanVia(ep, account);
+      return { txs, servedBy: ep };
+    } catch (e) { errors.push(ep + ": " + e.message); }
+  }
+  throw new Error("All nodes failed — " + errors.join(" · "));
+}
+
+function esc(s) { return s.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;"); }
+function inline(t) {
+  return esc(t)
+    .replace(/`([^`]+)`/g, "<code>$1</code>")
+    .replace(/\*\*([^*]+)\*\*/g, "<strong>$1</strong>")
+    .replace(/\*([^*]+)\*/g, "<em>$1</em>")
+    .replace(/\[([^\]]+)\]\((https?:[^)\s]+)\)/g, '<a href="$2" target="_blank" rel="noopener">$1</a>');
+}
+function md(mdText) {
+  const lines = mdText.split("\n");
+  let html = "", inCode = false, inList = false, para = [];
+  const flushPara = () => { if (para.length) { html += "<p>" + inline(para.join(" ")) + "</p>"; para = []; } };
+  const flushList = () => { if (inList) { html += "</ul>"; inList = false; } };
+  for (const line of lines) {
+    if (line.trim().startsWith("```")) {
+      if (inCode) { html += "</code></pre>"; inCode = false; }
+      else { flushPara(); flushList(); html += "<pre><code>"; inCode = true; }
+      continue;
+    }
+    if (inCode) { html += esc(line) + "\n"; continue; }
+    const h = line.match(/^(#{1,3})\s+(.*)$/);
+    if (h) { flushPara(); flushList(); html += "<h" + h[1].length + ">" + inline(h[2]) + "</h" + h[1].length + ">"; continue; }
+    if (/^\s*---+\s*$/.test(line)) { flushPara(); flushList(); html += "<hr>"; continue; }
+    if (line.startsWith("> ")) { flushPara(); flushList(); html += "<blockquote>" + inline(line.slice(2)) + "</blockquote>"; continue; }
+    const li = line.match(/^\s*[-*]\s+(.*)$/);
+    if (li) { flushPara(); if (!inList) { html += "<ul>"; inList = true; } html += "<li>" + inline(li[1]) + "</li>"; continue; }
+    if (!line.trim()) { flushPara(); flushList(); continue; }
+    para.push(line.trim());
+  }
+  flushPara(); flushList();
+  if (inCode) html += "</code></pre>";
+  return html;
+}
+
+const $ = (id) => document.getElementById(id);
+function setNet(n) {
+  network = n;
+  $("net-test").classList.toggle("on", n === "testnet");
+  $("net-main").classList.toggle("on", n === "mainnet");
+}
+$("net-test").onclick = () => setNet("testnet");
+$("net-main").onclick = () => setNet("mainnet");
+$("q-demo").onclick = () => { $("addr").value = "rLNoggBEDjSWZ7Br8LJnrfdjR6eArN5vZM"; setNet("testnet"); run(); };
+$("q-arch").onclick = () => { $("addr").value = "rMRAQq9hF5SizzQnTgf1TGHtCeppcZTX6i"; setNet("mainnet"); run(); };
+$("scan").onclick = run;
+
+const POST_RE = /^\d{4}-\d{2}-\d{2}-.+\.md$/;
+async function run() {
+  const account = $("addr").value.trim();
+  const status = $("status"), postsEl = $("posts"), archEl = $("archive");
+  postsEl.innerHTML = ""; archEl.innerHTML = "";
+  status.className = ""; status.textContent = "Scanning the ledger…";
+  try {
+    const { txs, servedBy } = await scan(account);
+    const files = await rebuildAll(txs);
+    const posts = [], archive = [];
+    for (const f of files) {
+      if (!f.verified) continue; // never display unverified content
+      (POST_RE.test(f.manifest.filename || "") ? posts : archive).push(f);
+    }
+    posts.sort((a, b) => (b.manifest.filename || "").localeCompare(a.manifest.filename || ""));
+    status.textContent = "Served by " + servedBy + " · " + txs.length + " transactions scanned · " +
+      posts.length + " verified post(s), " + archive.length + " archived file(s).";
+    if (!posts.length) postsEl.innerHTML = '<div class="post"><div class="body">No verified blog posts found on this account.</div></div>';
+    for (const p of posts) {
+      const text = new TextDecoder().decode(p.bytes);
+      const name = p.manifest.filename;
+      const titleMatch = text.match(/^#\s+(.+)$/m);
+      const title = titleMatch ? titleMatch[1] : name.replace(/^\d{4}-\d{2}-\d{2}-/, "").replace(/\.md$/, "").replace(/-/g, " ");
+      const div = document.createElement("div");
+      div.className = "post";
+      div.innerHTML = '<div class="meta"><span>' + esc(name.slice(0, 10)) + '</span>' +
+        '<span class="badge">SHA-256 VERIFIED</span><span>' + esc((p.manifest.sha256 || "").slice(0, 16)) + '…</span></div>' +
+        "<h2>" + esc(title) + '</h2><div class="body">' + md(text) + "</div>";
+      postsEl.appendChild(div);
+    }
+    if (archive.length) {
+      let h = '<div class="sec">ARCHIVE — OTHER INSCRIPTIONS ON THIS ACCOUNT</div>';
+      for (const a of archive) h += '<div class="arch">' + esc(a.manifest.filename || "(unnamed)") + " · " + a.bytes.length + " bytes · sha256 " + esc((a.manifest.sha256 || "").slice(0, 16)) + "… ✓</div>";
+      archEl.innerHTML = h;
+    }
+  } catch (e) {
+    status.className = "err";
+    status.textContent = "The scan failed: " + e.message;
+  }
+}
+run();
+</script>
+</body>
+</html>

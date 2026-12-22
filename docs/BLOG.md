@@ -74,3 +74,14 @@ evaluated as a search source the same day: it is CORS-open and
 keyless, but mainnet-only, and its `xrpl_account_history` tool
 refused full-history scans in testing — a planned extra mainnet
 source, not the reader's engine.
+
+## Reference reader (standalone)
+
+`web/blog-reader.html` is the standalone reader: one file, no
+build, works hosted anywhere or from disk. Its XMDL core is
+verified against the live testnet account in node (2026-12-21):
+14 of 15 inscriptions rebuild + hash-verify, including both demo
+posts — the single refusal is `consistency.bin`, a deliberately
+inconsistent drill artifact, refused exactly as designed.
+Manifest field is `filename`; chunk 0 is the manifest and file
+bytes are chunks 1..N-1.
