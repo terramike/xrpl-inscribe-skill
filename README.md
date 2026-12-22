@@ -135,8 +135,7 @@ trust anchor. Details in [docs/PROCESS.md](docs/PROCESS.md).
 - **[qr-file-pack](https://github.com/terramike/qr-file-pack)** —
   the offline sibling: the same envelope idea (compress → encrypt →
   encode → split) carried on printed QR codes instead of a ledger.
-  Physical transport, no chain. *(Repository currently private —
-  the link resolves for collaborators.)*
+  Physical transport, no chain.
 - **[TrustLink](https://trust.terramike.com)** — the trust/identity
   rail from the same workshop.
 - **[The inscription account](https://xrpscan.com/account/rMRAQq9hF5SizzQnTgf1TGHtCeppcZTX6i)**
