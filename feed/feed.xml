@@ -83,5 +83,43 @@
       <inscribe:inscribed_on>2026-12-21</inscribe:inscribed_on>
       <inscribe:description>Blog kit demo post #2, 'How This Blog Works' — explains the ledger-blog convention, inscribed on XRPL testnet. Testnet: value-free demonstration.</inscribe:description>
     </item>
+    <item>
+      <title>SKILL.md</title>
+      <link>https://terramike.com/inscribe/</link>
+      <guid isPermaLink="false">83dbcff5531414cf1e8505e7106b15c7f32a433c513fd4069301239d9782c078:7e4499e6ca63b562f40a1a6ff9a75177a2064578d3c75b68614f180</guid>
+      <pubDate>Mon, 21 Dec 2026 12:00:00 +0000</pubDate>
+      <description>The xahau-inscribe agent skill file itself (SKILL.md), self-inscribed on Xahau mainnet for the v0.1.0 release. Fetched back from mainnet and verified byte-identical.</description>
+      <inscribe:network>xahau-mainnet</inscribe:network>
+      <inscribe:account>rMRAQq9hF5SizzQnTgf1TGHtCeppcZTX6i</inscribe:account>
+      <inscribe:filename>SKILL.md</inscribe:filename>
+      <inscribe:size_bytes>9970</inscribe:size_bytes>
+      <inscribe:sha256>83dbcff5531414cf1e8505e7106b15c7f32a433c513fd4069301239d9782c078</inscribe:sha256>
+      <inscribe:manifest_sha256>7e4499e6ca63b562f40a1a6ff9a75177a2064578d3c75b68614f180</inscribe:manifest_sha256>
+      <inscribe:inscription_id>83dbcff5531414cf1e8505e7106b15c7f32a433c513fd4069301239d9782c078:7e4499e6ca63b562f40a1a6ff9a75177a2064578d3c75b68614f180</inscribe:inscription_id>
+      <inscribe:total_chunks>12</inscribe:total_chunks>
+      <inscribe:first_tx>861A6906DC8ADACB9FE9B5CBAF79EB08FEDF66DB769D7E76A65C43181041B6EA</inscribe:first_tx>
+      <inscribe:last_tx>BE8F7A9D990A2B02E9A8A482C7DE2CBF43EF51D98FF0175815E40A52D3385F73</inscribe:last_tx>
+      <inscribe:inscribed_on>2026-12-21</inscribe:inscribed_on>
+      <inscribe:description>The xahau-inscribe agent skill file itself (SKILL.md), self-inscribed on Xahau mainnet for the v0.1.0 release. Fetched back from mainnet and verified byte-identical.</inscribe:description>
+    </item>
+    <item>
+      <title>xahau-inscribe-0.1.0.tar.gz</title>
+      <link>https://terramike.com/inscribe/</link>
+      <guid isPermaLink="false">81aa03de517fc19084a92a3b40adf3fa701f2b6923f5d8bd56110f50d3fbe310:e84ce3f23047a7be74be344a3cfff179791edcdacb2596b3f51d241cd7bf2319</guid>
+      <pubDate>Mon, 21 Dec 2026 12:00:00 +0000</pubDate>
+      <description>The full xahau-inscribe v0.1.0 release bundle (source tarball), self-inscribed on Xahau mainnet. Fetched back from mainnet and verified byte-identical.</description>
+      <inscribe:network>xahau-mainnet</inscribe:network>
+      <inscribe:account>rMRAQq9hF5SizzQnTgf1TGHtCeppcZTX6i</inscribe:account>
+      <inscribe:filename>xahau-inscribe-0.1.0.tar.gz</inscribe:filename>
+      <inscribe:size_bytes>78550</inscribe:size_bytes>
+      <inscribe:sha256>81aa03de517fc19084a92a3b40adf3fa701f2b6923f5d8bd56110f50d3fbe310</inscribe:sha256>
+      <inscribe:manifest_sha256>e84ce3f23047a7be74be344a3cfff179791edcdacb2596b3f51d241cd7bf2319</inscribe:manifest_sha256>
+      <inscribe:inscription_id>81aa03de517fc19084a92a3b40adf3fa701f2b6923f5d8bd56110f50d3fbe310:e84ce3f23047a7be74be344a3cfff179791edcdacb2596b3f51d241cd7bf2319</inscribe:inscription_id>
+      <inscribe:total_chunks>84</inscribe:total_chunks>
+      <inscribe:first_tx>5E4CB8C42A351F2B9248F8B7CF6E7AC092EE178B72BCF1E160168E01A1340D23</inscribe:first_tx>
+      <inscribe:last_tx>7B435CDD66D244A8E6C2DC03CC73BF75317B3AD1613AFEE178452D307991BDEC</inscribe:last_tx>
+      <inscribe:inscribed_on>2026-12-21</inscribe:inscribed_on>
+      <inscribe:description>The full xahau-inscribe v0.1.0 release bundle (source tarball), self-inscribed on Xahau mainnet. Fetched back from mainnet and verified byte-identical.</inscribe:description>
+    </item>
   </channel>
 </rss>
