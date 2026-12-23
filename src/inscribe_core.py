@@ -60,7 +60,8 @@ def _now():
 DEFAULT_POLICY = {"max_file_bytes": 26214400,
                   "fee_cap_drops": {"xrpl": 100, "xahau": 5000},
                   "plan_total_cap": {"XRP": "100", "XAH": "100"},
-                  "network_lock": "testnet"}
+                  "network_lock": "testnet",
+                  "expected_holdings": {"nfts": []}}
 
 NETWORKS = {
     "xrpl-testnet":   {"url": "https://s.altnet.rippletest.net:51234/",
@@ -188,6 +189,9 @@ def _clamp_caps(policy):
     caps relative to the built-in defaults — never loosen them."""
     pol = json.loads(json.dumps(policy))
     d = DEFAULT_POLICY
+    # An unsigned policy can NEVER grant wallet-purity exceptions:
+    # expected holdings exist only inside a policy Mike signed.
+    pol["expected_holdings"] = {"nfts": []}
     pol["max_file_bytes"] = min(int(pol["max_file_bytes"]), d["max_file_bytes"])
     for fam in d["fee_cap_drops"]:
         pol["fee_cap_drops"][fam] = min(int(pol["fee_cap_drops"][fam]),
@@ -724,10 +728,18 @@ def reserve_drops(c, addr):
     drops = (Decimal(str(base)) + Decimal(str(inc)) * owner_count) * 1_000_000
     return int(drops)
 
-def check_wallet_purity(c, addr, mainnet):
+def check_wallet_purity(c, addr, mainnet, expected_nfts=()):
     """Dedicated-wallet purity (audit §5b): paginated trustline scan and
     NFT check, fail-closed on RPC error. Any nonzero IOU balance or held
-    NFT refuses MAINNET runs and is reported on testnet runs."""
+    NFT refuses MAINNET runs and is reported on testnet runs.
+
+    Exception (Mike's ruling, 2026-12-23): NFTs named in the SIGNED
+    policy's expected_holdings — e.g. the Genesis Reconstruction Card
+    the wallet itself issued as its archive receipt — are expected
+    holdings, reported as such, and do not refuse a run. The exception
+    list can only enter the policy under Mike's policy-key signature:
+    _clamp_caps strips it from any unsigned policy, so no agent-side
+    edit can grant it. Any NFT NOT named still refuses mainnet."""
     from xrpl.models.requests import AccountLines, AccountNFTs
     lines, marker = [], None
     while True:
@@ -752,17 +764,28 @@ def check_wallet_purity(c, addr, mainnet):
             break
     if nft_err and mainnet:
         raise Halt(f"NFT purity check failed on mainnet (fail-closed): {nft_err}")
+    expected = {str(x).upper() for x in (expected_nfts or ())}
+    held_ids = [str(n.get("NFTokenID", "")).upper() for n in nfts]
+    unexpected = [i for i in held_ids if i not in expected]
+    n_expected = len(held_ids) - len(unexpected)
     report = {"trustlines_total": len(lines),
               "nonzero_trustlines": len(nonzero),
               "nfts_held": len(nfts),
+              "nfts_expected": n_expected,
+              "nfts_unexpected": len(unexpected),
               "nft_check_error": nft_err}
-    if mainnet and (nonzero or nfts):
+    if mainnet and (nonzero or unexpected):
         raise Halt(f"wallet is not pure: {len(nonzero)} nonzero trustline(s), "
-                   f"{len(nfts)} NFT(s) — inscription wallets hold native "
-                   f"funds only; refusing mainnet run")
-    if nonzero or nfts:
+                   f"{len(unexpected)} unexpected NFT(s) — inscription wallets "
+                   f"hold native funds plus policy-named expected holdings "
+                   f"only; refusing mainnet run")
+    if nonzero or unexpected:
         print(f"purity note: wallet holds {len(nonzero)} nonzero trustline(s) "
-              f"and {len(nfts)} NFT(s) (reported; testnet run continues)")
+              f"and {len(unexpected)} unexpected NFT(s) (reported; testnet "
+              f"run continues)")
+    if n_expected:
+        print(f"purity note: {n_expected} held NFT(s) match the signed "
+              f"policy's expected holdings")
     return report
 
 def reconcile_tx(c, tx_hash, lls_hint=None):
@@ -1372,7 +1395,10 @@ def execute_plan(h, max_batches=None, batch_size=None):
         return {e["id"]: int(e["fee"]) for e in journal.unresolved(h)}
 
     try:
-        purity = check_wallet_purity(c, plan["wallet"], net["mainnet"])
+        purity = check_wallet_purity(
+            c, plan["wallet"], net["mainnet"],
+            expected_nfts=(policy.get("expected_holdings") or {}).get(
+                "nfts", []))
         # H-01.1: establish the cumulative expenditure figure BEFORE
         # any signature in this run — history scan first (validated
         # spend), outstanding reconciliation second, signing last.

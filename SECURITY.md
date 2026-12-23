@@ -104,7 +104,13 @@ identifies an inscription.
 - **Purity is enforced:** before a run, the executor scans the
   wallet's trustlines (paginated, fail-closed on RPC error) and NFT
   holdings. Any nonzero IOU balance or held NFT refuses a mainnet
-  run and is reported on testnet runs.
+  run and is reported on testnet runs. One named exception (Mike's
+  ruling, 2026-12-23): NFTs listed in the **signed** policy's
+  `expected_holdings` — the Genesis Reconstruction Card the wallet
+  itself issued as its archive receipt — are expected holdings and
+  do not refuse a run. The list can only enter the policy under
+  Mike's policy-key signature (unsigned policies have it stripped
+  by the caps clamp), and any NFT not named still refuses.
 
 ## What inscription does and does not protect
 

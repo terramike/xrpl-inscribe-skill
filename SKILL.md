@@ -83,7 +83,9 @@ release-day mainnet go-live:
     only (the ledger is the progress log), with a history-coverage
     check against the node's `complete_ledgers`;
   - **wallet purity**: paginated trustline scan + NFT check,
-    fail-closed — anything held refuses mainnet runs;
+    fail-closed — anything held refuses mainnet runs, except NFTs
+    named in the signed policy's `expected_holdings` (the wallet's
+    own Genesis Card; Mike's ruling 2026-12-23 — see SECURITY.md);
   - optional `--encrypt` (scrypt + AES-256-GCM with manifest AAD,
     off by default) — see SECURITY.md for what encryption does
     *not* hide;

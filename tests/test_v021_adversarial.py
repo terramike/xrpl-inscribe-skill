@@ -447,6 +447,34 @@ class TestWalletPurity(ExecutorBase):
         with self.assertRaises(core.Halt):
             core.check_wallet_purity(self.fake, self.addr, mainnet=False)
 
+    def test_purity_expected_nft_passes_mainnet(self):
+        # Mike's 2026-12-23 ruling: an NFT named in the signed policy's
+        # expected_holdings (the wallet's own Genesis Card) is an
+        # expected holding, not an impurity.
+        card = "AB" * 32
+        self.fake.nfts = [{"NFTokenID": card}]
+        rep = core.check_wallet_purity(self.fake, self.addr, mainnet=True,
+                                       expected_nfts=[card])
+        self.assertEqual(rep["nfts_held"], 1)
+        self.assertEqual(rep["nfts_expected"], 1)
+        self.assertEqual(rep["nfts_unexpected"], 0)
+
+    def test_purity_foreign_nft_still_refuses_with_expected_present(self):
+        card, foreign = "AB" * 32, "CD" * 32
+        self.fake.nfts = [{"NFTokenID": card}, {"NFTokenID": foreign}]
+        with self.assertRaises(core.Halt) as cm:
+            core.check_wallet_purity(self.fake, self.addr, mainnet=True,
+                                     expected_nfts=[card])
+        self.assertIn("1 unexpected NFT", str(cm.exception))
+
+    def test_unsigned_policy_cannot_grant_expected_holdings(self):
+        # _clamp_caps strips expected_holdings from any unsigned policy:
+        # the exception exists only under Mike's policy-key signature.
+        pol = json.loads(json.dumps(core.DEFAULT_POLICY))
+        pol["expected_holdings"] = {"nfts": ["AB" * 32]}
+        clamped = core._clamp_caps(pol)
+        self.assertEqual(clamped["expected_holdings"], {"nfts": []})
+
 class TestEncryptionFixes(ExecutorBase):
     def test_plaintext_change_under_salt_nonce_aborts(self):
         data = os.urandom(3000)

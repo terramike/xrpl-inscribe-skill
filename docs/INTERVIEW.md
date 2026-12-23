@@ -210,3 +210,17 @@ easily inscribes, we're not selling it to the NSA." Disposition:
   1,488 drops total (124 chunks × 12, no escalation). Wallet balance
   after: 2.218523 XRP.
 - Remaining: repo public flip + release tag — Mike's word.
+
+## Addendum — 2026-12-23: purity guard meets the Genesis Card
+
+The release wallet holds the Genesis Reconstruction Card NFT it
+issued on 2026-12-21 — by design, the archive account carries its own
+receipt. The §5b purity guard (any held NFT refuses a mainnet run)
+therefore refused the wallet's next legitimate inscription (the Doom
+QR payload plan, Grok/community, at Mike's word). Mike ruled: amend
+the guard — the signed policy gains `expected_holdings.nfts`, naming
+NFTokenID 00080000E019EB2D35919B66D8D3F17604D5677DD65169243781365506817095.
+The exception exists only inside a policy signed by Mike's policy
+key; `_clamp_caps` strips it from unsigned policies, and any unnamed
+NFT still refuses. Tests: 65/65 (3 new). The Doom plan's approval
+predates the amendment; the amendment changes the guard, not the plan.
