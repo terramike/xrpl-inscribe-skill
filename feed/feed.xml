@@ -6,7 +6,26 @@
     <description>Every file inscribed with xrpl-inscribe, with the full map an agent needs to rebuild each one from the ledger alone: network, account, hashes, chunk count, and transaction range. Rebuild: scan the account's account_tx history, filter AccountSet transactions carrying M1 memos for the inscription's model id, strip the 61-byte XMDL headers, concatenate chunks 1..N-1 (chunk 0 is the JSON manifest), and verify the SHA-256 of the result against sha256.</description>
     <language>en-us</language>
     <generator>xrpl-inscribe tools/build_feed.py</generator>
-    <lastBuildDate>Mon, 21 Dec 2026 12:00:00 +0000</lastBuildDate>
+    <lastBuildDate>Wed, 23 Dec 2026 12:00:00 +0000</lastBuildDate>
+    <item>
+      <title>doom-qr.payloads.txt</title>
+      <link>https://terramike.com/inscribe/</link>
+      <guid isPermaLink="false">0109e89e5b11c6beedf6aa1a382809de3948fc1834fd9c62552ec85cba29cb45:adeabd42f1a88b79278df2bd868113f0bef4039e9a35d9155c3f9e8b09ef499b</guid>
+      <pubDate>Wed, 23 Dec 2026 12:00:00 +0000</pubDate>
+      <description>Doom QR payloads (Grok + community) — QRF1 pack for doom.html; rebuilt and hash-verified from this inscription.</description>
+      <inscribe:network>xrpl-mainnet</inscribe:network>
+      <inscribe:account>rMRAQq9hF5SizzQnTgf1TGHtCeppcZTX6i</inscribe:account>
+      <inscribe:filename>doom-qr.payloads.txt</inscribe:filename>
+      <inscribe:size_bytes>3496</inscribe:size_bytes>
+      <inscribe:sha256>0109e89e5b11c6beedf6aa1a382809de3948fc1834fd9c62552ec85cba29cb45</inscribe:sha256>
+      <inscribe:manifest_sha256>adeabd42f1a88b79278df2bd868113f0bef4039e9a35d9155c3f9e8b09ef499b</inscribe:manifest_sha256>
+      <inscribe:inscription_id>0109e89e5b11c6beedf6aa1a382809de3948fc1834fd9c62552ec85cba29cb45:adeabd42f1a88b79278df2bd868113f0bef4039e9a35d9155c3f9e8b09ef499b</inscribe:inscription_id>
+      <inscribe:total_chunks>5</inscribe:total_chunks>
+      <inscribe:first_tx>B3385A372D27C9E8368BD513EFBEE1E98C4D2F7DAC736A65B0270B71E567D4C2</inscribe:first_tx>
+      <inscribe:last_tx>00E8A3790E722EAC57C2C5F1D91736E0E0E6B2443828E0D97FD956C6E5D9CDD4</inscribe:last_tx>
+      <inscribe:inscribed_on>2026-12-23</inscribe:inscribed_on>
+      <inscribe:description>Doom QR payloads (Grok + community) — QRF1 pack for doom.html; rebuilt and hash-verified from this inscription.</inscribe:description>
+    </item>
     <item>
       <title>SKILL.md</title>
       <link>https://terramike.com/inscribe/</link>

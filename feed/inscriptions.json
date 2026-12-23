@@ -10,6 +10,20 @@
     {
       "network": "xrpl-mainnet",
       "account": "rMRAQq9hF5SizzQnTgf1TGHtCeppcZTX6i",
+      "filename": "doom-qr.payloads.txt",
+      "size_bytes": 3496,
+      "sha256": "0109e89e5b11c6beedf6aa1a382809de3948fc1834fd9c62552ec85cba29cb45",
+      "manifest_sha256": "adeabd42f1a88b79278df2bd868113f0bef4039e9a35d9155c3f9e8b09ef499b",
+      "inscription_id": "0109e89e5b11c6beedf6aa1a382809de3948fc1834fd9c62552ec85cba29cb45:adeabd42f1a88b79278df2bd868113f0bef4039e9a35d9155c3f9e8b09ef499b",
+      "total_chunks": 5,
+      "first_tx": "B3385A372D27C9E8368BD513EFBEE1E98C4D2F7DAC736A65B0270B71E567D4C2",
+      "last_tx": "00E8A3790E722EAC57C2C5F1D91736E0E0E6B2443828E0D97FD956C6E5D9CDD4",
+      "inscribed_on": "2026-12-23",
+      "description": "Doom QR payloads (Grok + community) — QRF1 pack for doom.html; rebuilt and hash-verified from this inscription."
+    },
+    {
+      "network": "xrpl-mainnet",
+      "account": "rMRAQq9hF5SizzQnTgf1TGHtCeppcZTX6i",
       "filename": "SKILL.md",
       "size_bytes": 7240,
       "sha256": "1e71be14067da6e8639ca39bc1db3f897266f3bedf61c979ebbc4c5cd8757098",
