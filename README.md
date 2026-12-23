@@ -122,6 +122,59 @@ trust anchor. Details in [docs/PROCESS.md](docs/PROCESS.md).
   claims (see Status)
 - [SECURITY.md](SECURITY.md) — wallet rules, policy, threat notes
 
+## Ledger citizenship
+
+Inscription writes into **transaction history**, and history is
+permanent. Validators don't carry that cost — a normal server
+keeps only ~512 recent ledgers and validates from current
+state. The cost lands on **full-history operators**: the
+people and organizations who keep every transaction ever made.
+Their XRPL store is ~44 TB today and grows roughly 400–500 GB
+a month (xrpl.org's full-history documentation, 2026
+production figures). Every inscribed byte is kept forever,
+replicated across every one of those operators. That is the
+real price of permanence, and it is paid by them, not by the
+inscriber.
+
+This tool's own footprint, from the release receipts: **124
+transactions, ~115 KB total** (SKILL.md at 7,240 B + the
+release bundle at 108,140 B). Against ~12 GB of new XRPL
+history a day, that is about a second's worth of one day's
+growth. Small — but small is not free, and we don't claim
+otherwise.
+
+The honest fee point: XRPL fees are **flat** — 10 drops
+whether the memo is empty or full — so the byte cost is *not*
+priced in proportion to what gets stored. That is a fair
+criticism of inscribing on XRPL, and we state it rather than
+argue it. The protocol's bounds are the ~1 KB memo cap and
+load-based fee escalation, which raises fees when ledgers
+actually contend; neither makes a full memo cost what it
+weighs.
+
+And the scale caveat, plainly: at ~1,100 transactions per
+MiB, bulk inscription at mass scale would be a real load.
+This tool is for artifacts that deserve permanence — skill
+files, texts, receipts, small models — not a storage layer.
+
+So the rules, which this tool follows and asks its users to:
+
+1. **Inscribe only what deserves permanence.** If a file just
+   needs to exist somewhere, ordinary storage is cheaper for
+   everyone.
+2. **For anything large, put the hash on-ledger and the
+   content elsewhere.** A SHA-256 in a memo proves a file
+   forever at ~1 KB; the bytes can live on IPFS or ordinary
+   storage. (The Genesis Card does exactly this for its
+   image.)
+3. **Submit in small, paced batches.** The executor's default
+   is batches of 8 — never a firehose.
+4. **The 25 MB cap is a ceiling, not a target.**
+
+*Added 2026-12-22, after a veteran XRP developer raised the
+history-weight concern with us directly. He was partly right,
+and the part he was right about is the part written above.*
+
 ## Family — related projects
 
 - **[xahau-inscribe](https://github.com/terramike/xahau-inscribe-skill)**

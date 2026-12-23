@@ -41,6 +41,10 @@ Inscriptions live in **transaction history, not ledger state**.
 Only full-history nodes (or indexers) can hand the old
 transactions back. Reassemble against a full-history endpoint,
 and publish the manifest hash off-ledger as a trust anchor.
+What permanent history costs the people who keep it — and the
+rules this tool follows because of it — is in the
+[FAQ](FAQ) ("Doesn't this spam the ledger?") and the README's
+Ledger citizenship section.
 
 ## Links
 

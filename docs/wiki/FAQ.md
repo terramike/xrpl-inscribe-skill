@@ -40,6 +40,32 @@ the better transport; a head-to-head evaluation is on the
 roadmap. For multi-chunk files and XRPL proper, XMDL memos are
 the portable format.
 
+## Doesn't this spam the ledger / weigh down history?
+
+It writes into history, and history is permanent — so the
+question is fair. Validators don't store history: a normal
+server keeps ~512 recent ledgers and validates from current
+state. The weight lands on **full-history operators**, whose
+XRPL store is ~44 TB and grows roughly 400–500 GB a month
+(xrpl.org's full-history documentation, 2026 production
+figures). Every inscribed byte is kept forever, replicated
+across every one of them.
+
+This tool's own footprint is 124 transactions and ~115 KB —
+about a second's worth of a day's new history. Small, not
+free. XRPL's fee is flat (10 drops regardless of memo size),
+so those bytes are *not* priced in proportion to what they
+weigh; that is a fair criticism, and the protocol's bounds
+are the ~1 KB memo cap and load-based fee escalation. At
+~1,100 transactions per MiB, bulk inscription at mass scale
+*would* be a real load — so this tool is for artifacts worth
+permanence, submitted in small paced batches, and anything
+large belongs behind a hash on-ledger with the content on
+IPFS or ordinary storage. The full statement is the README's
+**Ledger citizenship** section. (This entry was added
+2026-12-22, after a veteran XRP developer raised the concern
+directly — a fair point, taken seriously.)
+
 ## Which networks work?
 
 - **XRPL testnet** — fully proven (hundreds of transactions,
