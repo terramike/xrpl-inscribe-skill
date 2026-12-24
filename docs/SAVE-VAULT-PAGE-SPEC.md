@@ -1,4 +1,4 @@
-# Ledger Save Vault — terramike.com/play — SPEC v0.1 (2026-12-23)
+# Ledger Save Vault — terramike.com/snes — SPEC v0.1 (2026-12-23)
 
 Status: **spec only — nothing built.** Mike's ruling 2026-12-23: the
 save page is **public, bring-your-own-wallet, from day one** (chosen
@@ -173,7 +173,7 @@ are Xaman proxying and ledger scanning.
 
 ## 10. Open decisions (Mike's, with Alfred's leans)
 
-1. **Route:** `/play` (lean) vs `/snes` vs `/vault`.
+1. **Route:** **RULED by Mike 2026-12-23: `/snes`.** (Closed.)
 2. **v1 scope:** SRAM + states (lean, with the signature-count
   warning doing the honest work) vs SRAM-only at launch.
 3. **Signing:** Xaman only at launch (lean) vs adding a browser
