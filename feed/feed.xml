@@ -8,6 +8,25 @@
     <generator>xrpl-inscribe tools/build_feed.py</generator>
     <lastBuildDate>Wed, 23 Dec 2026 12:00:00 +0000</lastBuildDate>
     <item>
+      <title>coffee-and-crypto.md</title>
+      <link>https://terramike.com/inscribe/</link>
+      <guid isPermaLink="false">ea45fd4e54b98605c15a574c1bb57ee7b3fd71c4e60004b904ee539c318851a6:c4a82b0cfe5e45d4a0250f6224d373c20f466c01594c6a23edcb2cd7aeed4d11</guid>
+      <pubDate>Fri, 25 Dec 2026 12:00:00 +0000</pubDate>
+      <description>Coffee &amp; Crypto with Stone &amp; Lady K — the show's own page, inscribed as a Christmas 2026 gift from terramike. Markdown; renders as the show's ad in the Loader.</description>
+      <inscribe:network>xrpl-mainnet</inscribe:network>
+      <inscribe:account>rMRAQq9hF5SizzQnTgf1TGHtCeppcZTX6i</inscribe:account>
+      <inscribe:filename>coffee-and-crypto.md</inscribe:filename>
+      <inscribe:size_bytes>2181</inscribe:size_bytes>
+      <inscribe:sha256>ea45fd4e54b98605c15a574c1bb57ee7b3fd71c4e60004b904ee539c318851a6</inscribe:sha256>
+      <inscribe:manifest_sha256>c4a82b0cfe5e45d4a0250f6224d373c20f466c01594c6a23edcb2cd7aeed4d11</inscribe:manifest_sha256>
+      <inscribe:inscription_id>ea45fd4e54b98605c15a574c1bb57ee7b3fd71c4e60004b904ee539c318851a6:c4a82b0cfe5e45d4a0250f6224d373c20f466c01594c6a23edcb2cd7aeed4d11</inscribe:inscription_id>
+      <inscribe:total_chunks>4</inscribe:total_chunks>
+      <inscribe:first_tx>E43DC20EA33661C10E5B683140120DBC64FF5B1D319871555DBD53B9BF3134F7</inscribe:first_tx>
+      <inscribe:last_tx>F873B00EEE4DB9EBE116F048E41E24A2B5A4446E0B7A452F9CCEEAF54CFCCF9C</inscribe:last_tx>
+      <inscribe:inscribed_on>2026-12-25</inscribe:inscribed_on>
+      <inscribe:description>Coffee &amp; Crypto with Stone &amp; Lady K — the show's own page, inscribed as a Christmas 2026 gift from terramike. Markdown; renders as the show's ad in the Loader.</inscribe:description>
+    </item>
+    <item>
       <title>doom-qr.payloads.txt</title>
       <link>https://terramike.com/inscribe/</link>
       <guid isPermaLink="false">0109e89e5b11c6beedf6aa1a382809de3948fc1834fd9c62552ec85cba29cb45:adeabd42f1a88b79278df2bd868113f0bef4039e9a35d9155c3f9e8b09ef499b</guid>
